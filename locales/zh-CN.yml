@@ -143,6 +143,8 @@ settings:
     historyConflicts: "冲突 %{count}"
     historyDisplaced: "移除旧记录 %{count}"
     exportCredentialsWarning: 此备份将以明文包含 API 密钥与凭据。请妥善保管备份文件。
+    recoveryWarningWithCredentials: "当前本地配置存在异常（%{reason}）。导入将使用此备份重建配置和凭据。"
+    recoveryWarningWithoutCredentials: "当前本地配置存在异常（%{reason}）。导入将使用此备份重建配置，并清除已保存的凭据。"
     export: 导出配置
     confirm: 导入
     changeFile: 更换
@@ -158,6 +160,14 @@ settings:
     error:
       unsupported: 此文件不是 JSON 配置备份。
       unsupportedKind: 备份或当前配置包含不受支持的设置或渠道。
+      unsupportedVersion: 不支持此备份文件版本。
+      brokenReference: 配置引用了不存在的模型、预设或渠道。
+      unsafeEndpoint: 配置包含不安全的接口地址。
+      tooLarge: 备份文件超过大小限制。
+      empty: 备份文件为空。
+      exists: 目标位置已存在同名文件。
+      readFailed: 无法读取本地配置或凭据。
+      busy: 配置正在更新，请稍后重试。
       stalePreview: 审查后有受影响的设置发生变化。请重新检查配置后再继续。
       conflictConsent: 合并前请确认同 ID 冲突的处理方式。
       displacementConsent: 合并前请确认被移除的记录。
@@ -1111,6 +1121,7 @@ models:
     deleteModels: 无法删除所选模型。
     renameChannel: 无法重命名渠道。
     deleteChannel: 无法删除渠道。
+    deleteModelsInUse: "无法删除：以下 AI 预设将没有可用模型：%{presets}。"
     saveChannel: 无法保存渠道。
     savePartialCredentialFailed: "无法保存 API 密钥，渠道设置和模型尚未保存（%{detail}）。"
     savePartialChannelWithCredential: "API 密钥已保存，但渠道设置和模型未能保存（%{detail}）。"

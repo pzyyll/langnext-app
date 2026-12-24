@@ -20,7 +20,7 @@ import {
   type ConfigurationJournalOrigin,
   type ConfigurationRecoveryOutcome,
 } from "./recovery";
-import type { ConfigurationReader } from "./result";
+import type { ConfigurationIssue, ConfigurationReader } from "./result";
 import { readConfigurationValue, type ConfigurationV1 } from "./snapshot";
 import { buildConfigurationWriteEntries } from "./storage-reconstruction";
 
@@ -35,7 +35,10 @@ export class ConfigurationReplacementError extends Error {
 }
 
 export interface StageConfigurationReplacementInput {
-  previous: ConfigurationV1;
+  /** Null only when recovering from an invalid local baseline with `expectedBaselineIssue`. */
+  previous: ConfigurationV1 | null;
+  /** Verified under the write guard when replacing an invalid local configuration. */
+  expectedBaselineIssue?: ConfigurationIssue;
   next: ConfigurationV1;
   reader: ConfigurationReader;
   registry: IntegrationRegistry;
@@ -69,10 +72,21 @@ export async function stageConfigurationReplacement(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(transactionId)) {
     throw new ConfigurationReplacementError("invalid_transaction_id");
   }
+  const recovering = input.previous === null;
+  if (recovering && input.expectedBaselineIssue === undefined) {
+    throw new ConfigurationReplacementError("invalid_baseline");
+  }
+  const previewBaseline =
+    input.previous ??
+    (await (async () => {
+      const defaults = await readConfigurationValue({ getItem: async () => null }, input.registry);
+      if (!defaults.ok) throw new ConfigurationReplacementError(defaults.issue.code);
+      return defaults.value;
+    })());
   let expectedDigest = input.approvalDigest;
   if (expectedDigest !== undefined) {
     const computed = previewReplacement({
-      current: input.previous,
+      current: previewBaseline,
       next: input.next,
       credentials: input.credentials,
       localCredentials: input.localCredentials,
@@ -84,32 +98,43 @@ export async function stageConfigurationReplacement(
 
   const guarded = await withConfigurationRead(async (isCurrent) => {
     const fresh = await readConfigurationValue(input.reader, input.registry);
-    if (!fresh.ok) throw new ConfigurationReplacementError(fresh.issue.code);
-    if (JSON.stringify(fresh.value) !== JSON.stringify(input.previous)) {
-      throw new ConfigurationReplacementError("stale_preview");
-    }
-    if (input.localCredentials !== undefined) {
-      const freshCredentials = await collectCredentials(fresh.value, {
-        include: true,
-        registry: input.registry,
-      });
-      if (!freshCredentials.ok) {
-        throw new ConfigurationReplacementError("credential_read_failed");
-      }
-      if (JSON.stringify(freshCredentials.value) !== JSON.stringify(input.localCredentials)) {
+    if (recovering) {
+      if (fresh.ok) throw new ConfigurationReplacementError("stale_preview");
+      const expectedIssue = input.expectedBaselineIssue!;
+      if (
+        fresh.issue.section !== expectedIssue.section ||
+        fresh.issue.code !== expectedIssue.code
+      ) {
         throw new ConfigurationReplacementError("stale_preview");
       }
-    } else if (input.localBindings !== undefined) {
-      const freshBindings = await collectLocalCredentialBindings(
-        fresh.value,
-        input.reader,
-        input.registry,
-      );
-      if (!freshBindings.ok) {
-        throw new ConfigurationReplacementError("credential_read_failed");
-      }
-      if (JSON.stringify(freshBindings.value) !== JSON.stringify(input.localBindings)) {
+    } else {
+      if (!fresh.ok) throw new ConfigurationReplacementError(fresh.issue.code);
+      if (JSON.stringify(fresh.value) !== JSON.stringify(input.previous)) {
         throw new ConfigurationReplacementError("stale_preview");
+      }
+      if (input.localCredentials !== undefined) {
+        const freshCredentials = await collectCredentials(fresh.value, {
+          include: true,
+          registry: input.registry,
+        });
+        if (!freshCredentials.ok) {
+          throw new ConfigurationReplacementError("credential_read_failed");
+        }
+        if (JSON.stringify(freshCredentials.value) !== JSON.stringify(input.localCredentials)) {
+          throw new ConfigurationReplacementError("stale_preview");
+        }
+      } else if (input.localBindings !== undefined) {
+        const freshBindings = await collectLocalCredentialBindings(
+          fresh.value,
+          input.reader,
+          input.registry,
+        );
+        if (!freshBindings.ok) {
+          throw new ConfigurationReplacementError("credential_read_failed");
+        }
+        if (JSON.stringify(freshBindings.value) !== JSON.stringify(input.localBindings)) {
+          throw new ConfigurationReplacementError("stale_preview");
+        }
       }
     }
 

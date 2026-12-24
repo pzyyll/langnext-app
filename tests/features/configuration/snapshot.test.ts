@@ -775,6 +775,8 @@ test("configuration: a rejected sibling write keeps the guard active until every
     for (const [key, value] of Object.entries(baseStorage())) {
       await originalSetItem.call(Storage, key, value);
     }
+    // This test verifies write-guard lifetime during deletion, so remove the sole-model preset blocker.
+    await Storage.removeItem(PRESETS_STORAGE_KEY);
     await loadModelsState();
 
     let release!: () => void;

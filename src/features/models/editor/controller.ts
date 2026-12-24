@@ -11,6 +11,10 @@ import {
 import { t } from "nsh/i18n";
 import type { DetailBreadcrumbRoot } from "../../../components/ui/breadcrumb";
 import { toast } from "../../../components/ui/toast";
+import { dictionaryChannels } from "../../dictionary/store";
+import { detectChannels } from "../../language-detection/store";
+import { ocrChannels } from "../../ocr/store";
+import { presetsStore } from "../../presets/store";
 import type { ProviderDefinition } from "../../../modules/ai/contracts/provider";
 import { aiClient } from "../../../modules/ai/runtime/client";
 import { isExecutableApi } from "../../../modules/ai/runtime/executable-apis";
@@ -655,12 +659,22 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     }
   };
 
+  const reloadModelReferenceStores = async () => {
+    await Promise.all([
+      presetsStore.load(),
+      detectChannels.load(),
+      ocrChannels.load(),
+      dictionaryChannels.load(),
+    ]);
+  };
+
   const handleConfirmDeleteChannel = async () => {
     if (props.mode !== "saved" || deletingChannel()) return;
     deletingChannel.set(true);
     const name = props.channel.displayName;
     try {
       await deleteChannel(props.channel.id);
+      await reloadModelReferenceStores();
       deleteDialogOpen.set(false);
       toast.success(t("models.channel.deleted", { name }));
       props.onDeleted?.();
@@ -718,7 +732,9 @@ export function createChannelEditorController(props: ChannelEditorProps) {
     if (props.mode === "draft") {
       return props.draft.deleteModels(modelIds);
     }
-    return deleteModelsBulk(props.channel.id, modelIds);
+    const deleted = await deleteModelsBulk(props.channel.id, modelIds);
+    await reloadModelReferenceStores();
+    return deleted;
   };
 
   const tableChannelView = (): ProviderChannel => {

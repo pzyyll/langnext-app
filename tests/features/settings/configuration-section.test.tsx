@@ -773,3 +773,127 @@ test("settings backup: reports unsupported integration channels clearly on expor
     await cleanupJournal();
   }
 });
+
+test("settings backup: recovers from a broken local model reference when importing a valid backup", async () => {
+  await cleanupJournal();
+  const defaults = await defaultConfiguration();
+  const validBackup = JSON.parse(JSON.stringify(defaults)) as typeof defaults;
+  validBackup.general.language = "en";
+  validBackup.models.providers.push({
+    id: "p-recover",
+    presetId: "openai",
+    displayName: "Recovered Provider",
+    defaultApi: "openai-completions",
+    baseUrl: "https://api.example.test/v1",
+    enabled: true,
+  });
+  const bytes = backupBytes(
+    encodePayload(validBackup, [{ kind: "provider", id: "p-recover", key: "sk-recover" }]),
+  );
+
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      [PROVIDERS_STORAGE_KEY]: "[]",
+      [MODELS_STORAGE_KEY]: "[]",
+      [PRESETS_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "broken-preset",
+            name: "Broken",
+            enabled: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            engine: {
+              kind: "ai",
+              modelIds: ["missing-model"],
+              templates: [
+                { id: "tpl-1", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+              ],
+              defaultTemplateId: "tpl-1",
+            },
+          },
+        ],
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        "ConfigurationFilesNative.pickConfigurationFile": () => ({
+          status: "read",
+          name: "recover.json",
+          bytes,
+        }),
+      },
+    },
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-import");
+
+    await app.waitFor("id:settings-backup-import-recovery-warning");
+    expect(app.texts().join(" ")).toContain(
+      "Configuration references a missing model, preset, or channel.",
+    );
+    await app.press("id:settings-backup-import-confirm");
+    await app.waitFor("id:toast-success");
+    expect(app.storage()[providerCredentialStorageKey("p-recover")]).toBe("sk-recover");
+    expect(JSON.parse(app.storage()[PROVIDERS_STORAGE_KEY]!)).toMatchObject([
+      { id: "p-recover", hasCredential: true },
+    ]);
+  } finally {
+    await cleanupJournal();
+  }
+});
+
+test("settings backup: maps broken_reference on an invalid backup file instead of generic failure", async () => {
+  await cleanupJournal();
+  const defaults = await defaultConfiguration();
+  const brokenBackup = JSON.parse(JSON.stringify(defaults)) as typeof defaults;
+  brokenBackup.presets.items.push({
+    id: "p-broken",
+    name: "Broken",
+    enabled: true,
+    engine: {
+      kind: "ai",
+      modelIds: ["missing-model-id"],
+      templates: [
+        { id: "tpl-1", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+      ],
+      defaultTemplateId: "tpl-1",
+    },
+  });
+  const bytes = backupBytes(encodePayload(brokenBackup));
+
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    modules: {
+      "langnext-native": {
+        "ConfigurationFilesNative.pickConfigurationFile": () => ({
+          status: "read",
+          name: "broken.json",
+          bytes,
+        }),
+      },
+    },
+  });
+  try {
+    await app.press("id:nav-settings");
+    await app.waitFor("id:settings-page");
+    await app.press("id:settings-nav-backup");
+    await app.waitFor("id:settings-backup-import");
+    await app.press("id:settings-backup-import");
+
+    await app.waitFor("id:toast-destructive");
+    expect(app.texts().join(" ")).toContain(
+      "Configuration references a missing model, preset, or channel.",
+    );
+  } finally {
+    await cleanupJournal();
+  }
+});

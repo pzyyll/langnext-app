@@ -208,6 +208,8 @@ function channelWrites(
   next: ConfigurationV1,
   capability: ChannelCapability,
   oldRaw: string | null,
+  registry: IntegrationRegistry,
+  recovering: boolean,
 ): string {
   const old = parseLegacyCollection(oldRaw);
   const previousIds = new Set(previous.channels[capability].map((item) => item.id));
@@ -216,6 +218,9 @@ function channelWrites(
   for (let index = 0; index < old.order.length; index += 1) {
     const id = old.order[index]!;
     if (previousIds.has(id) || order.includes(id)) continue;
+    if (recovering && registry.findCapability(capability, id)?.portability.kind !== "local-only") {
+      continue;
+    }
     order.splice(Math.min(index, order.length), 0, id);
   }
   const channels: Record<string, StoredChannel> = {};
@@ -259,14 +264,54 @@ function textFieldsEqual(left: string | null, right: string): boolean {
  * only for unchanged destinations, local-only channel order/records, quick card collapse,
  * double copy, image OCR choice and document route. Unrelated storage keys are never touched.
  */
+function emptyPreviousConfiguration(): ConfigurationV1 {
+  const quickDefaults = defaultQuickTranslatePreferences();
+  const imageDefaults = defaultImageTranslationPreferences();
+  const documentDefaults = defaultDocumentTranslationPreferences();
+  return {
+    version: 1,
+    general: {
+      language: "system",
+      appearance: "system",
+      nativeLanguage: null,
+      preferredTranslationLanguage: null,
+    },
+    models: { providers: [], items: [] },
+    presets: { items: [] },
+    channels: { detect: [], ocr: [], tts: [], dictionary: [] },
+    translation: {
+      quick: {
+        sourceLanguage: quickDefaults.sourceLanguage,
+        targetLanguage: quickDefaults.targetLanguage,
+        autoTranslate: quickDefaults.autoTranslate,
+        markdownEnabled: quickDefaults.markdownEnabled,
+        cards: [],
+      },
+      image: {
+        sourceLanguage: imageDefaults.sourceLanguage,
+        targetLanguage: imageDefaults.targetLanguage,
+        presetId: imageDefaults.presetId,
+      },
+      document: {
+        sourceLanguage: documentDefaults.sourceLanguage,
+        targetLanguage: documentDefaults.targetLanguage,
+        presetId: documentDefaults.presetId,
+        route: documentDefaults.route,
+      },
+    },
+  };
+}
+
 export async function buildConfigurationWriteEntries(
-  previous: ConfigurationV1,
+  previous: ConfigurationV1 | null,
   next: ConfigurationV1,
   reader: ConfigurationReader,
   registry: IntegrationRegistry,
   now: string = new Date().toISOString(),
   credentials?: readonly PortableCredential[],
 ): Promise<ConfigurationWriteEntry[]> {
+  const recovering = previous === null;
+  const baseline = previous ?? emptyPreviousConfiguration();
   const desired = new Map<string, string>();
   desired.set(LANGUAGE_STORAGE_KEY, next.general.language);
   desired.set(APPEARANCE_STORAGE_KEY, next.general.appearance);
@@ -277,18 +322,21 @@ export async function buildConfigurationWriteEntries(
   const secretWrites = new Map<string, string | null>();
   const localCredentials = new Map<string, PortableCredential>();
   if (credentials !== undefined) {
-    const collected = await collectCredentials(previous, { include: true, registry });
-    if (!collected.ok) throw new Error("credential_read_failed");
-    for (const credential of collected.value) {
-      localCredentials.set(credentialIdentity(credential), credential);
+    if (!recovering) {
+      const collected = await collectCredentials(baseline, { include: true, registry });
+      if (!collected.ok) throw new Error("credential_read_failed");
+      for (const credential of collected.value) {
+        localCredentials.set(credentialIdentity(credential), credential);
+      }
     }
     for (const credential of credentials) {
       const identity = credentialIdentity(credential);
       approved.add(identity);
       const local = localCredentials.get(identity);
       const unchanged =
+        !recovering &&
         local !== undefined &&
-        credentialDestinationMatches(previous, next, credential) &&
+        credentialDestinationMatches(baseline, next, credential) &&
         sameCredentialValue(local, credential);
       if (unchanged) continue;
       if (credential.kind === "provider") {
@@ -312,7 +360,7 @@ export async function buildConfigurationWriteEntries(
   const oldProviders = decodeStoredProviders(await reader.getItem(PROVIDERS_STORAGE_KEY));
   const oldModels = decodeStoredModels(await reader.getItem(MODELS_STORAGE_KEY));
   const rebuilt = reconstructModelRecords(
-    previous,
+    baseline,
     next,
     { providers: oldProviders, models: oldModels },
     now,
@@ -329,7 +377,7 @@ export async function buildConfigurationWriteEntries(
 
   const oldPresets = oldPresetItems(await reader.getItem(PRESETS_STORAGE_KEY));
   const presetRecords = next.presets.items.map((preset) => {
-    const record = storedPreset(previous, next, preset, oldPresets, now);
+    const record = storedPreset(baseline, next, preset, oldPresets, now);
     if (credentials === undefined) return record;
     const engine = record.engine;
     if (engine.kind !== "deepl" && engine.kind !== "google-cloud" && engine.kind !== "deeplx") {
@@ -350,7 +398,7 @@ export async function buildConfigurationWriteEntries(
   for (const capability of ["detect", "ocr", "tts", "dictionary"] as const) {
     const oldRaw = await reader.getItem(CHANNEL_KEYS[capability]);
     oldChannelRaw[capability] = oldRaw;
-    let serialized = channelWrites(previous, next, capability, oldRaw);
+    let serialized = channelWrites(baseline, next, capability, oldRaw, registry, recovering);
     if (credentials !== undefined && capability !== "dictionary") {
       const collection = JSON.parse(serialized) as {
         version: 1;

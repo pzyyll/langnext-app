@@ -24,7 +24,12 @@ import {
   type ReplacementPreview,
 } from "../configuration/replacement";
 import { applyConfigurationReplacementNow } from "../configuration/replacement-application";
-import { readConfiguration, type ConfigurationV1 } from "../configuration/snapshot";
+import type { ConfigurationIssue } from "../configuration/result";
+import {
+  readConfiguration,
+  readConfigurationValue,
+  type ConfigurationV1,
+} from "../configuration/snapshot";
 import { mergeQuickHistory, previewHistoryMerge } from "../quick-translate/history-transfer";
 import { createLogger } from "../../services/log";
 import {
@@ -43,6 +48,8 @@ const registry = () => getIntegrationRegistry();
 interface PendingImport {
   payload: ConfigurationPayload;
   baseline: ConfigurationV1;
+  /** Set when the local configuration failed validation and the import is recovering from it. */
+  baselineIssue?: ConfigurationIssue;
   preview: ReplacementPreview;
   localCredentials: readonly PortableCredential[];
   incomingCredentials?: readonly PortableCredential[];
@@ -173,30 +180,49 @@ export function BackupSection(props: { compact: boolean }) {
 
   const loadImportPreview = async (
     source: PickedConfigurationFile,
-  ): Promise<{ ok: true; value: PendingImport } | { ok: false; code: string }> => {
+  ): Promise<
+    { ok: true; value: PendingImport } | { ok: false; code: string; section?: string }
+  > => {
     const inspected = await inspectPickedConfigurationFile({
       source,
       registry: registry(),
     });
     const current = await readConfiguration(reader, registry());
-    if (!current.ok) {
-      return { ok: false, code: current.issue.code };
-    }
-    const localCredentials = await collectCredentials(current.value, {
-      include: true,
-      registry: registry(),
-    });
-    if (!localCredentials.ok) {
-      return { ok: false, code: localCredentials.issue.code };
+    let baseline: ConfigurationV1;
+    let baselineIssue: ConfigurationIssue | undefined;
+    let localCredentials: PortableCredential[] = [];
+    if (current.ok) {
+      baseline = current.value;
+      const collected = await collectCredentials(current.value, {
+        include: true,
+        registry: registry(),
+      });
+      if (!collected.ok) {
+        return { ok: false, code: collected.issue.code, section: collected.issue.section };
+      }
+      localCredentials = collected.value;
+    } else if (current.issue.code === "busy" || current.issue.code === "read_failed") {
+      return { ok: false, code: current.issue.code, section: current.issue.section };
+    } else {
+      const defaults = await readConfigurationValue({ getItem: async () => null }, registry());
+      if (!defaults.ok) {
+        return { ok: false, code: defaults.issue.code, section: defaults.issue.section };
+      }
+      baseline = defaults.value;
+      baselineIssue = current.issue;
+      log.warn("Local configuration invalid; preparing recovery import", {
+        code: current.issue.code,
+        section: current.issue.section,
+      });
     }
     const withCredentials = includeCredentials();
     const withHistory = includeHistory();
     const incomingCredentials = withCredentials ? inspected.payload.credentials : undefined;
     const preview = previewReplacement({
-      current: current.value,
+      current: baseline,
       next: inspected.payload.configuration,
       ...(incomingCredentials === undefined ? {} : { credentials: incomingCredentials }),
-      localCredentials: localCredentials.value,
+      localCredentials,
       registry: registry(),
     });
     const incomingHistory = withHistory ? inspected.payload.history : undefined;
@@ -211,9 +237,10 @@ export function BackupSection(props: { compact: boolean }) {
       ok: true,
       value: {
         payload: inspected.payload,
-        baseline: current.value,
+        baseline,
+        ...(baselineIssue === undefined ? {} : { baselineIssue }),
         preview,
-        localCredentials: localCredentials.value,
+        localCredentials,
         ...(incomingCredentials === undefined ? {} : { incomingCredentials }),
         history,
       },
@@ -223,8 +250,16 @@ export function BackupSection(props: { compact: boolean }) {
   const errorText = (code: string) => {
     if (code === "") return "";
     if (code === "malformed") return t("settings.backup.error.malformed");
+    if (code === "broken_reference") return t("settings.backup.error.brokenReference");
+    if (code === "unsafe_endpoint") return t("settings.backup.error.unsafeEndpoint");
     if (code === "unsupported") return t("settings.backup.error.unsupported");
     if (code === "unsupported_kind") return t("settings.backup.error.unsupportedKind");
+    if (code === "unsupported_version") return t("settings.backup.error.unsupportedVersion");
+    if (code === "too_large") return t("settings.backup.error.tooLarge");
+    if (code === "empty") return t("settings.backup.error.empty");
+    if (code === "exists") return t("settings.backup.error.exists");
+    if (code === "read_failed") return t("settings.backup.error.readFailed");
+    if (code === "busy") return t("settings.backup.error.busy");
     if (code === "stale_preview") return t("settings.backup.error.stalePreview");
     if (code === "conflict_consent_required") return t("settings.backup.error.conflictConsent");
     if (code === "displacement_consent_required") {
@@ -255,6 +290,11 @@ export function BackupSection(props: { compact: boolean }) {
       if (source === null) return;
       const loaded = await loadImportPreview(source);
       if (!loaded.ok) {
+        log.warn("Backup operation failed", {
+          operation: "start_import",
+          code: loaded.code,
+          ...(loaded.section === undefined ? {} : { section: loaded.section }),
+        });
         toast.error(errorText(loaded.code));
         return;
       }
@@ -280,6 +320,11 @@ export function BackupSection(props: { compact: boolean }) {
       if (source === null) return;
       const loaded = await loadImportPreview(source);
       if (!loaded.ok) {
+        log.warn("Backup operation failed", {
+          operation: "change_import_file",
+          code: loaded.code,
+          ...(loaded.section === undefined ? {} : { section: loaded.section }),
+        });
         error.set(loaded.code);
         return;
       }
@@ -329,7 +374,10 @@ export function BackupSection(props: { compact: boolean }) {
     let configApplied = false;
     try {
       const applied = await applyConfigurationReplacementNow({
-        previous: current.baseline,
+        previous: current.baselineIssue === undefined ? current.baseline : null,
+        ...(current.baselineIssue === undefined
+          ? {}
+          : { expectedBaselineIssue: current.baselineIssue }),
         next: current.payload.configuration,
         reader,
         registry: registry(),
@@ -597,6 +645,22 @@ export function BackupSection(props: { compact: boolean }) {
 
           <If when={pendingImport() !== null}>
             <View testID="settings-backup-import-preview" class="gap-3">
+              <If when={pendingImport()!.baselineIssue !== undefined}>
+                <View
+                  testID="settings-backup-import-recovery-warning"
+                  class="flex-row items-start gap-2 rounded-xl border border-warning/40 bg-warning/15 p-3"
+                >
+                  <Icon name="alert-circle" tone="warning" class="mt-0.5 size-4 shrink-0" />
+                  <Text class="min-w-0 flex-1 text-xs text-foreground">
+                    {t(
+                      includeCredentials() && pendingImport()!.payload.credentials !== undefined
+                        ? "settings.backup.recoveryWarningWithCredentials"
+                        : "settings.backup.recoveryWarningWithoutCredentials",
+                      { reason: errorText(pendingImport()!.baselineIssue!.code) },
+                    )}
+                  </Text>
+                </View>
+              </If>
               <View class="gap-2.5 rounded-xl border border-border bg-surface-subtle p-4">
                 <Text class="text-xs font-medium text-muted-foreground">
                   {t("settings.backup.importSummaryTitle")}

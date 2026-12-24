@@ -143,6 +143,8 @@ settings:
     historyConflicts: "%{count} conflicting"
     historyDisplaced: "%{count} displaced"
     exportCredentialsWarning: This backup will include API keys and credentials in plain text. Keep the file safe.
+    recoveryWarningWithCredentials: "Current local settings have an issue (%{reason}). Importing will rebuild portable settings and credentials from this backup."
+    recoveryWarningWithoutCredentials: "Current local settings have an issue (%{reason}). Importing will rebuild portable settings from this backup and clear saved credentials."
     export: Export configuration
     confirm: Import
     changeFile: Change
@@ -158,6 +160,14 @@ settings:
     error:
       unsupported: This file is not a JSON configuration backup.
       unsupportedKind: The backup or current configuration includes an unsupported setting or channel.
+      unsupportedVersion: This backup version is not supported.
+      brokenReference: Configuration references a missing model, preset, or channel.
+      unsafeEndpoint: Configuration includes an unsafe endpoint URL.
+      tooLarge: This backup file exceeds the maximum supported size.
+      empty: This backup file is empty.
+      exists: A file already exists at that location.
+      readFailed: Could not read saved configuration or credentials.
+      busy: Configuration is being updated. Please try again.
       stalePreview: An affected setting changed after the review. Review the configuration again before continuing.
       conflictConsent: Acknowledge the same-ID conflicts before merging.
       displacementConsent: Acknowledge the displaced actions before merging.
@@ -1111,6 +1121,7 @@ models:
     deleteModels: Could not delete selected models.
     renameChannel: Could not rename channel.
     deleteChannel: Could not delete channel.
+    deleteModelsInUse: "Cannot delete because these AI presets would have no models left: %{presets}."
     saveChannel: Could not save channel.
     savePartialCredentialFailed: "Could not save the API key; channel settings and models remain unsaved (%{detail})."
     savePartialChannelWithCredential: "API key was saved, but channel settings and models could not be saved (%{detail})."

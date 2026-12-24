@@ -16,6 +16,12 @@ import {
   applyPreparedConfigurationReplacement,
   stageConfigurationReplacement,
 } from "../../../src/features/configuration/replacement-application";
+import { DICTIONARY_CHANNELS_STORAGE_KEY } from "../../../src/features/dictionary/store";
+import {
+  MODELS_STORAGE_KEY,
+  PROVIDERS_STORAGE_KEY,
+} from "../../../src/features/models/persistence";
+import { PRESETS_STORAGE_KEY } from "../../../src/features/presets/persistence";
 import { LANGUAGE_STORAGE_KEY } from "../../../src/features/settings/language";
 import {
   confirmSyncReplacement,
@@ -377,6 +383,110 @@ test("replacement application: an unacknowledged committed sync receipt blocks l
     expect(saved?.acceptedDigest).toBe(baseDigest);
   } finally {
     await clearSyncLedger(account);
+    await cleanupJournal();
+    await Storage.clear();
+  }
+});
+
+test("replacement application: recovers a broken local baseline from a valid backup while preserving local-only channels", async () => {
+  await cleanupJournal();
+  await Storage.clear();
+  try {
+    await Storage.setItem(PROVIDERS_STORAGE_KEY, "[]");
+    await Storage.setItem(MODELS_STORAGE_KEY, "[]");
+    await Storage.setItem(
+      PRESETS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        items: [
+          {
+            id: "broken-preset",
+            name: "Broken",
+            enabled: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            engine: {
+              kind: "ai",
+              modelIds: ["missing-model"],
+              templates: [
+                { id: "tpl-1", name: "Default", systemTemplate: "Sys", userTemplate: "{{text}}" },
+              ],
+              defaultTemplateId: "tpl-1",
+            },
+          },
+        ],
+      }),
+    );
+    await Storage.setItem(
+      DICTIONARY_CHANNELS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        order: ["local", "mystery"],
+        channels: {
+          local: {
+            enabled: true,
+            configured: true,
+            config: { directories: ["C:\\dicts"] },
+            credentialRef: null,
+          },
+          mystery: { enabled: true, configured: true, config: {}, credentialRef: null },
+        },
+      }),
+    );
+
+    const broken = await readConfiguration(reader, registry);
+    expect(broken).toEqual({
+      ok: false,
+      issue: { section: "channels", code: "unsupported_kind" },
+    });
+    if (broken.ok) return;
+
+    const defaults = await readConfiguration({ getItem: async () => null }, registry);
+    expect(defaults.ok).toBe(true);
+    if (!defaults.ok) return;
+    const next = JSON.parse(JSON.stringify(defaults.value)) as ConfigurationV1;
+    next.general.language = "zh-CN";
+
+    await expect(
+      stageConfigurationReplacement({
+        previous: null,
+        next,
+        reader,
+        registry,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_baseline" });
+
+    await expect(
+      stageConfigurationReplacement({
+        previous: null,
+        expectedBaselineIssue: { section: "models", code: "broken_reference" },
+        next,
+        reader,
+        registry,
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "stale_preview" });
+
+    const applied = await applyConfigurationReplacementNow({
+      previous: null,
+      expectedBaselineIssue: broken.issue,
+      next,
+      reader,
+      registry,
+      now: NOW,
+    });
+    expect(applied.status).toBe("applied");
+
+    const recovered = await readConfiguration(reader, registry);
+    expect(recovered.ok).toBe(true);
+    if (!recovered.ok) return;
+    expect(recovered.value.general.language).toBe("zh-CN");
+    const dictRaw = JSON.parse((await Storage.getItem(DICTIONARY_CHANNELS_STORAGE_KEY))!) as {
+      order: string[];
+    };
+    expect(dictRaw.order).toEqual(["local"]);
+  } finally {
     await cleanupJournal();
     await Storage.clear();
   }

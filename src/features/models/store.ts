@@ -34,6 +34,7 @@ import {
   createManualProviderModel,
   mergeDiscoveredCatalog,
 } from "./model-collection";
+import { planDeletedModelReferenceCleanup } from "./reference-cleanup";
 import type { ConnectionSnapshot, ProviderChannel } from "../../modules/ai/contracts/channel";
 import type { ProviderModel, SyncModelsResult } from "../../modules/ai/contracts/model";
 import type {
@@ -553,12 +554,26 @@ export async function deleteChannel(id: string): Promise<void> {
         sortOrder: idx,
       }),
     );
+    const removedModelIds = new Set(
+      modelsSignal()
+        .filter((m) => m.providerId === id)
+        .map((m) => m.id),
+    );
+    const cleanup = await planDeletedModelReferenceCleanup(removedModelIds, nowIso());
+    if (cleanup.blockingPresets.length > 0) {
+      throw new Error(
+        t("models.error.deleteModelsInUse", {
+          presets: cleanup.blockingPresets.join(t("settings.backup.listSeparator")),
+        }),
+      );
+    }
     const remainingModels = modelsSignal().filter((m) => m.providerId !== id);
 
     const results = await Promise.allSettled([
       persistProviders(remainingChannels),
       persistModels(remainingModels),
       writeSecret(id, null),
+      ...cleanup.writes.map((entry) => Storage.setItem(entry.key, entry.next)),
     ]);
     const failure = results.find((result) => result.status === "rejected");
     if (failure !== undefined && failure.status === "rejected") throw failure.reason;
@@ -818,9 +833,25 @@ export async function deleteModelsBulk(providerId: string, modelIds: string[]): 
   return withWriteLock(async () => {
     const idSet = new Set(modelIds);
     const prev = modelsSignal();
+    const removedModelIds = new Set(
+      prev.filter((m) => m.providerId === providerId && idSet.has(m.id)).map((m) => m.id),
+    );
+    const cleanup = await planDeletedModelReferenceCleanup(removedModelIds, nowIso());
+    if (cleanup.blockingPresets.length > 0) {
+      throw new Error(
+        t("models.error.deleteModelsInUse", {
+          presets: cleanup.blockingPresets.join(t("settings.backup.listSeparator")),
+        }),
+      );
+    }
     const nextModels = prev.filter((m) => !(m.providerId === providerId && idSet.has(m.id)));
     const deletedCount = prev.length - nextModels.length;
-    await persistModels(nextModels);
+    const results = await Promise.allSettled([
+      persistModels(nextModels),
+      ...cleanup.writes.map((entry) => Storage.setItem(entry.key, entry.next)),
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure !== undefined && failure.status === "rejected") throw failure.reason;
     modelsSignal.set(nextModels);
     return deletedCount;
   });
