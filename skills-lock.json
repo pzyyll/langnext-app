@@ -207,6 +207,13 @@
       "source": "longbridge/nsh",
       "sourceType": "github"
     },
+    "release-notes": {
+      "commit": "1fa068a11b72f46232138993fd60542899ce1dc9",
+      "computedHash": "3e35ebba1ef9d8fd81ab2530497a3f4fcb8de70abe2da22676ceaa2707c269cd",
+      "skillPath": "skills/release-notes/SKILL.md",
+      "source": "pzyyll/my-agent",
+      "sourceType": "github"
+    },
     "rust-call-graph": {
       "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
       "computedHash": "2b03ff07f54181ad56bbfd3539bc31029e22ed5e8bfd93f7804fec4eba119622",
