@@ -54,6 +54,45 @@ test("orders the sidebar as documents, images, integrations, then settings", asy
   expect(integrations.y).toBeLessThan(settings.y);
 });
 
+test("keeps a transparent hairline on unselected sidebar tiles so selection never flashes black", async () => {
+  const app = await open("../App.tsx", viewport);
+  for (const id of [
+    "nav-document-translation",
+    "nav-image-translation",
+    "nav-integrations",
+    "nav-settings",
+  ]) {
+    expect(app.viewStyle(`id:${id}`)?.borderWidths).toEqual([1, 1, 1, 1]);
+  }
+  expect(app.viewStyle("id:nav-document-translation")?.borderColors).toEqual([
+    "#0000001f",
+    "#0000001f",
+    "#0000001f",
+    "#0000001f",
+  ]);
+  expect(app.viewStyle("id:nav-image-translation")?.borderColors).toEqual([
+    "#00000000",
+    "#00000000",
+    "#00000000",
+    "#00000000",
+  ]);
+
+  await app.press("id:nav-image-translation");
+  await app.wait(200);
+  expect(app.viewStyle("id:nav-image-translation")?.borderColors).toEqual([
+    "#0000001f",
+    "#0000001f",
+    "#0000001f",
+    "#0000001f",
+  ]);
+  expect(app.viewStyle("id:nav-document-translation")?.borderColors).toEqual([
+    "#00000000",
+    "#00000000",
+    "#00000000",
+    "#00000000",
+  ]);
+});
+
 test("opens the first sidebar destination and switches between destinations", async () => {
   const app = await open("../App.tsx", viewport);
   expect(app.shows("id:document-translation-page")).toBe(true);

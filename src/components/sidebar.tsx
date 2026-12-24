@@ -119,7 +119,10 @@ function SidebarItem(props: SidebarItemProps) {
           accessibilityLabel={props.label}
           selected={props.selected}
           onPress={() => props.onPress()}
-          class={`group size-9 items-center justify-center rounded-sidebar focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:border selected:border-border selected:bg-sidebar-accent selected:hover:bg-sidebar-accent`}
+          // A transparent 1px border keeps the tile's width stable and gives the
+          // selected hairline a transparent color to fade in from, instead of
+          // NSH's default black border flashing while `transition-colors` runs.
+          class={`group size-9 items-center justify-center rounded-sidebar border border-transparent focus-visible:ring-2 focus-visible:ring-sidebar-ring ${motion.navigationFeedback} hover:bg-sidebar-foreground/10 active:bg-sidebar-foreground/15 selected:border-border selected:bg-sidebar-accent selected:hover:bg-sidebar-accent`}
           tooltip={
             <Tooltip
               testID={`${props.destination}-tooltip`}
