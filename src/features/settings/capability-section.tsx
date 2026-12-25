@@ -5,6 +5,7 @@ import {
   Image,
   setAccessibilityFocus,
   signal,
+  Storage,
   Text,
   untracked,
   View,
@@ -20,6 +21,7 @@ import { Card, SectionHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { ChannelEmptyState } from "../../components/ui/empty-state";
 import { Icon, type IconName } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { ReorderGrip } from "../../components/ui/reorder-grip";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
@@ -63,6 +65,18 @@ const EMPTY_ICONS: Record<SettingsCapabilityId, IconName> = {
   dictionary: "mdi:book-open-variant-outline",
   wordbook: "mdi:book-open-variant-outline",
 };
+
+const SKIPPED_NOTICE_STORAGE_PREFIX = "settings.capabilities.skippedNoticeDismissed.";
+
+function skippedNoticeStorageKey(capability: string): string {
+  return `${SKIPPED_NOTICE_STORAGE_PREFIX}${capability}`;
+}
+
+function readDismissedSkippedCount(raw: string | null): number | null {
+  if (raw === null) return null;
+  const count = Number(raw);
+  return Number.isInteger(count) && count > 0 ? count : null;
+}
 
 /** Domain titles and copy the shared host cannot infer from a definition. */
 export interface CapabilitySectionLabels {
@@ -177,6 +191,8 @@ interface CapabilityListProps {
   showChannelRoles: boolean;
   extra?: () => JSX.Element;
   notice?: () => JSX.Element | null;
+  showSkippedNotice: boolean;
+  onDismissSkipped: () => void;
   onClearError: () => void;
   onSetError: (message: string) => void;
   onBusyChange: (busy: boolean) => void;
@@ -344,22 +360,47 @@ function CapabilityList(props: CapabilityListProps) {
       style={entrance.style}
       class="gap-4"
     >
-      <If when={props.collection.loadError() !== null}>
-        <Text
-          testID={`${props.testIdPrefix}-load-error`}
-          role="alert"
-          class="text-sm text-destructive-ink"
-        >
-          {props.collection.loadError()!.message}
-        </Text>
-      </If>
-
-      <If when={props.collection.skippedCount() > 0}>
-        <Text testID={`${props.testIdPrefix}-skipped`} class="text-xs text-muted-foreground">
-          {props.collection.skippedCount() === 1
-            ? t("settings.capabilities.skippedOne")
-            : t("settings.capabilities.skipped", { count: props.collection.skippedCount() })}
-        </Text>
+      <If
+        when={
+          props.collection.loadError() !== null ||
+          props.showSkippedNotice ||
+          props.notice !== undefined ||
+          props.listError !== null
+        }
+      >
+        <View class="gap-2">
+          <If when={props.collection.loadError() !== null}>
+            <InlineNotice
+              testID={`${props.testIdPrefix}-load-error`}
+              tone="destructive"
+              message={props.collection.loadError()!.message}
+            />
+          </If>
+          <If when={props.showSkippedNotice}>
+            <InlineNotice
+              testID={`${props.testIdPrefix}-skipped`}
+              tone="warning"
+              message={
+                props.collection.skippedCount() === 1
+                  ? t("settings.capabilities.skippedOne")
+                  : t("settings.capabilities.skipped", {
+                      count: props.collection.skippedCount(),
+                    })
+              }
+              dismissLabel={t("settings.capabilities.dismissSkippedNotice")}
+              onDismiss={props.onDismissSkipped}
+            />
+          </If>
+          <If when={props.notice !== undefined}>{props.notice?.()}</If>
+          <If when={props.listError !== null}>
+            <InlineNotice
+              testID={`${props.testIdPrefix}-list-error`}
+              tone="destructive"
+              message={props.listError ?? ""}
+              onDismiss={props.onClearError}
+            />
+          </If>
+        </View>
       </If>
 
       <If
@@ -564,19 +605,7 @@ function CapabilityList(props: CapabilityListProps) {
         </Card>
       </If>
 
-      <If when={props.notice !== undefined}>{props.notice?.()}</If>
-
       <If when={props.extra !== undefined}>{props.extra?.()}</If>
-
-      <If when={props.listError !== null}>
-        <Text
-          testID={`${props.testIdPrefix}-list-error`}
-          role="alert"
-          class="px-1 text-sm text-destructive-ink"
-        >
-          {props.listError}
-        </Text>
-      </If>
 
       <ConfirmDialog
         testID={`${props.testIdPrefix}-remove-dialog`}
@@ -834,16 +863,14 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
         </View>
 
         <If when={credentialState() === "missing"}>
-          <Text
+          <InlineNotice
             testID={`${props.testIdPrefix}-key-missing`}
-            role="alert"
-            class="text-sm text-destructive-ink"
-          >
-            {t(
+            tone="destructive"
+            message={t(
               props.definition.credentialUnreadableKey ??
                 "settings.capabilities.error.credentialUnreadable",
             )}
-          </Text>
+          />
         </If>
 
         <If when={props.definition.Settings !== undefined}>
@@ -870,13 +897,12 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
         </If>
 
         <If when={error() !== null}>
-          <Text
+          <InlineNotice
             testID={`${props.testIdPrefix}-error`}
-            role="alert"
-            class="text-sm text-destructive-ink"
-          >
-            {error()}
-          </Text>
+            tone="destructive"
+            message={error() ?? ""}
+            onDismiss={() => error.set(null)}
+          />
         </If>
 
         <If when={!automatic() || actionControl() !== null}>
@@ -927,12 +953,41 @@ export function CapabilitySection(props: CapabilitySectionProps) {
   let pendingDialogCloseFocus: (() => void) | null = null;
   let returnChannel: string | null = null;
   let restoreFocusOnList = false;
+  const skippedNoticeDismissedAt = signal<number | null | undefined>(undefined);
+  let skippedNoticeDisposed = false;
+
+  void Storage.getItem(skippedNoticeStorageKey(props.capability))
+    .then((raw) => {
+      if (!skippedNoticeDisposed) skippedNoticeDismissedAt.set(readDismissedSkippedCount(raw));
+    })
+    .catch(() => {
+      if (!skippedNoticeDisposed) skippedNoticeDismissedAt.set(null);
+    });
+  cleanup(() => {
+    skippedNoticeDisposed = true;
+  });
 
   const selected = () => props.selected;
   const definitions = () =>
     new Map(props.registry.capabilities(props.capability).map((entry) => [entry.id, entry]));
 
   const focusAddButton = () => focusTarget(props.getAddButtonRef?.() ?? null);
+  const skippedNoticeVisible = () =>
+    props.collection.skippedCount() > 0 &&
+    skippedNoticeDismissedAt() !== props.collection.skippedCount();
+  const dismissSkippedNotice = async () => {
+    const count = props.collection.skippedCount();
+    if (count === 0 || skippedNoticeDismissedAt() === count) return;
+    const previous = skippedNoticeDismissedAt();
+    skippedNoticeDismissedAt.set(count);
+    try {
+      await Storage.setItem(skippedNoticeStorageKey(props.capability), String(count));
+    } catch {
+      if (skippedNoticeDisposed) return;
+      skippedNoticeDismissedAt.set(previous);
+      toast.error(t("settings.capabilities.dismissSkippedNoticeFailed"));
+    }
+  };
 
   effect(() => props.onAddBusyChange?.(adding() || listBusy()));
   cleanup(() => props.onAddBusyChange?.(false));
@@ -1083,6 +1138,8 @@ export function CapabilitySection(props: CapabilitySectionProps) {
           showChannelRoles={props.labels.showChannelRoles !== false}
           extra={props.extra}
           notice={props.notice}
+          showSkippedNotice={skippedNoticeVisible()}
+          onDismissSkipped={() => void dismissSkippedNotice()}
           onClearError={() => listError.set(null)}
           onSetError={(message) => listError.set(message)}
           onBusyChange={(busy) => listBusy.set(busy)}

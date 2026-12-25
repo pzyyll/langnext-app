@@ -170,3 +170,11 @@ The active segment follows the translation-progress prototype with 6px alternati
 | Building or failed index status appears or clears beside the discovered dictionary heading | The status text is inserted or removed in place; no entrance motion and no layout animation. The header grows or wraps without animating layout. | Same; the text appears or clears immediately. |
 | A dictionary gains its Indexed badge when indexing completes                               | Badge appears in place; no entrance motion.                                                                                                      | Same.                                         |
 | Search, sort, switches, add/browse buttons, and drag reorder                               | Existing shared `ui` control transitions and reorder motion, unchanged.                                                                          | Unchanged.                                    |
+
+### Settings → Integrations → Capability warnings
+
+| Change                                                     | Motion                                                                                                        | Reduced motion                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| A capability warning or error appears in the notice column | `InlineNotice` fades and rises in with `motion.popupEnter`; the notice stack grows in place.                  | Appears without fading or movement. |
+| A notice is dismissed with its close button                | Existing `motion.pressScale` press feedback; the notice is removed in place with no exit or layout animation. | Instant removal; no press scale.    |
+| A skipped-channel warning is dismissed and remembered      | Same in-place removal; the dismissal is stored per capability and skipped count.                              | Same.                               |

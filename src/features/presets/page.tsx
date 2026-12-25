@@ -21,6 +21,7 @@ import { Button } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
 import { modelsStore } from "../models/store";
@@ -99,24 +100,13 @@ function PresetsListView(props: {
         <View class={contentBodyClass(props.compact, "gap-5", "max-w-4xl", "standalone")}>
           <View style={entrance.style} class="gap-4">
             <If when={props.skippedNotice !== null}>
-              <View class="flex-row items-start gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2.5">
-                <Text
-                  testID="presets-skipped-notice"
-                  class="min-w-0 flex-1 py-0.5 text-xs text-muted-foreground"
-                >
-                  {props.skippedNotice}
-                </Text>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="shrink-0"
-                  tooltip={t("presets.list.dismissSkippedNotice")}
-                  accessibilityLabel={t("presets.list.dismissSkippedNotice")}
-                  onPress={() => props.onDismissSkipped()}
-                >
-                  <Icon name="close" tone="muted-foreground" class="size-3.5" />
-                </Button>
-              </View>
+              <InlineNotice
+                testID="presets-skipped-notice"
+                tone="warning"
+                message={props.skippedNotice ?? ""}
+                dismissLabel={t("presets.list.dismissSkippedNotice")}
+                onDismiss={props.onDismissSkipped}
+              />
             </If>
 
             <If

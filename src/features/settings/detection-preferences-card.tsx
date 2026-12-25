@@ -1,6 +1,7 @@
-import { signal, Text, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Card, SectionHeading } from "../../components/ui/card";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { Select, type SelectItem } from "../../components/ui/select";
 import { getLanguageLabel, isLanguageId, LANGUAGE_IDS } from "../../framework/languages";
 import { FormField } from "../../modules/ai/ui/form-field";
@@ -77,18 +78,19 @@ export function DetectionPreferencesCard(props: { compact: boolean }) {
       </View>
 
       <If when={loadError() !== null}>
-        <Text
+        <InlineNotice
           testID="settings-detection-preferences-error"
-          role="alert"
-          class="text-sm text-destructive-ink"
-        >
-          {loadError()!.message}
-        </Text>
+          tone="destructive"
+          message={loadError()!.message}
+        />
       </If>
       <If when={loadError() === null && error() !== null}>
-        <Text testID="settings-detection-error" role="alert" class="text-sm text-destructive-ink">
-          {error()}
-        </Text>
+        <InlineNotice
+          testID="settings-detection-error"
+          tone="destructive"
+          message={error() ?? ""}
+          onDismiss={() => error.set(null)}
+        />
       </If>
     </Card>
   );

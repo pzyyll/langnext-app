@@ -327,6 +327,8 @@ settings:
     emptyAdd: Add %{name}
     skipped: "%{count} saved channels are not available in this build and were skipped."
     skippedOne: One saved channel is not available in this build and was skipped.
+    dismissSkippedNotice: Dismiss skipped channels notice
+    dismissSkippedNoticeFailed: Could not dismiss the skipped channels notice. Try again.
     role:
       primary: Primary
       backup: Backup

@@ -22,6 +22,7 @@ import { Breadcrumb, type BreadcrumbItem } from "../../components/ui/breadcrumb"
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon, type IconName } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { getIntegrationRegistry, type CapabilityId } from "../../framework/integrations";
 import { canCaptureScreen } from "../../platform/screen-capture";
 import { dictionaryChannels } from "../dictionary/store";
@@ -579,12 +580,11 @@ export function IntegrationsPage(props: {
                       onSelect={(id) => selectedChannel.set(id)}
                       notice={() =>
                         !canCaptureScreen(currentOs()) ? (
-                          <Text
+                          <InlineNotice
                             testID="settings-ocr-capture-unavailable"
-                            class="px-1 text-xs text-muted-foreground"
-                          >
-                            {t("settings.ocr.captureUnavailable")}
-                          </Text>
+                            tone="warning"
+                            message={t("settings.ocr.captureUnavailable")}
+                          />
                         ) : null
                       }
                       hostServices={modelHostServices("image", () => switchSection("models"))}

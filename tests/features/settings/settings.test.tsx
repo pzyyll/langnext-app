@@ -2059,6 +2059,8 @@ test("ocr settings: only a platform without capture explains itself", async () =
   await linux.press("id:nav-integrations");
   await linux.press("id:integrations-nav-ocr");
   await linux.waitFor("id:settings-ocr-capture-unavailable");
+  await linux.press("id:settings-ocr-capture-unavailable-dismiss");
+  await linux.waitUntil(() => !linux.shows("id:settings-ocr-capture-unavailable"));
 });
 
 test("ocr settings: keeps an unavailable saved model and offers Models recovery", async () => {

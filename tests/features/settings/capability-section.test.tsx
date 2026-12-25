@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 const APP_ENTRY = "./__tests__/capability-section-app.tsx";
 const STORAGE_KEY = "integrations.test.v1";
 const VAULT_NAMESPACE = "secret.test";
+const SKIPPED_NOTICE_STORAGE_KEY = "settings.capabilities.skippedNoticeDismissed.tts";
 const viewport = { width: 900, height: 700, platform: "windows" as const };
 
 interface SeedChannel {
@@ -134,6 +135,35 @@ test("capability section: a stored unknown channel renders the skipped notice", 
     "One saved channel is not available in this build and was skipped.",
   );
   expect(app.storage()[STORAGE_KEY]).toBe(seed);
+});
+
+test("capability section: the skipped warning stays dismissed across navigation and restart", async () => {
+  const seed = record(["alpha", "ghost"], {
+    alpha: { configured: true, credentialRef: "ref-alpha" },
+    ghost: { configured: true, credentialRef: "ref-ghost" },
+  });
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en", [STORAGE_KEY]: seed },
+  });
+  await app.waitFor("id:settings-test-row-alpha");
+  await app.waitFor("id:settings-test-skipped");
+  await app.waitFor("id:settings-test-skipped-dismiss");
+
+  await app.press("id:settings-test-skipped-dismiss");
+  await app.waitUntil(() => !app.shows("id:settings-test-skipped"));
+  await app.waitUntil(() => app.storage()[SKIPPED_NOTICE_STORAGE_KEY] === "1");
+
+  await app.press("id:settings-test-channel-alpha");
+  await app.waitFor("id:settings-test-detail-card");
+  await app.press("id:settings-test-back");
+  await app.waitFor("id:settings-test-row-alpha");
+  expect(app.shows("id:settings-test-skipped")).toBe(false);
+  expect(app.storage()[STORAGE_KEY]).toBe(seed);
+
+  const reopened = await open(APP_ENTRY, { ...viewport, storage: app.storage() });
+  await reopened.waitFor("id:settings-test-row-alpha");
+  expect(reopened.shows("id:settings-test-skipped")).toBe(false);
 });
 
 test("capability detail: save persists config and credential, keeping the secret out of the record", async () => {
