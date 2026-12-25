@@ -361,6 +361,12 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
   const indexByPath = computed(
     () => new Map((indexState() ?? []).map((status) => [status.path, status.state])),
   );
+  const indexBusy = computed(() =>
+    (indexState() ?? []).some((status) => status.state === "importing" || status.state === "stale"),
+  );
+  const indexFailed = computed(
+    () => !indexBusy() && (indexState() ?? []).some((status) => status.state === "failed"),
+  );
   const visibleRows = computed(() => {
     const query = search().trim().toLowerCase();
     const rows = previewRows()
@@ -764,13 +770,38 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
       </LocalImportCard>
 
       <View testID="settings-dictionary-local-preview" class="gap-3">
-        <View class={wide() ? "flex-row items-center justify-between gap-3" : "gap-2"}>
+        <View
+          testID="settings-dictionary-local-preview-header"
+          class={wide() ? "flex-row items-center justify-between gap-3" : "gap-2"}
+        >
           <View class="min-w-0 shrink flex-row flex-wrap items-center gap-2">
-            <Text role="header" class="text-sm font-semibold text-foreground">
+            <Text
+              testID="settings-dictionary-local-preview-title"
+              role="header"
+              class="text-sm font-semibold text-foreground"
+            >
               {t("settings.dictionary.local.preview.title")}
             </Text>
             <If when={preview().status === "ready"}>
               <Badge label={dictionaryCountLabel(dictionaryCount())} pill />
+            </If>
+            <If when={indexBusy()}>
+              <Text
+                testID="settings-dictionary-local-index-status"
+                role="status"
+                class="text-xs text-muted-foreground"
+              >
+                {t("settings.dictionary.local.indexing")}
+              </Text>
+            </If>
+            <If when={indexFailed()}>
+              <Text
+                testID="settings-dictionary-local-index-failed"
+                role="alert"
+                class="text-xs text-destructive-ink"
+              >
+                {t("settings.dictionary.local.indexFailed")}
+              </Text>
             </If>
           </View>
           <View class="min-w-0 flex-row items-center gap-2">
@@ -969,31 +1000,6 @@ function LocalDictionarySettings(view: LocalDictionarySettingsProps) {
           }}
         </Each>
       </View>
-
-      <If
-        when={(indexState() ?? []).some(
-          (status) => status.state === "importing" || status.state === "stale",
-        )}
-      >
-        <Text testID="settings-dictionary-local-index-status" class="text-xs text-muted-foreground">
-          {t("settings.dictionary.local.indexing")}
-        </Text>
-      </If>
-      <If
-        when={
-          !(indexState() ?? []).some(
-            (status) => status.state === "importing" || status.state === "stale",
-          ) && (indexState() ?? []).some((status) => status.state === "failed")
-        }
-      >
-        <Text
-          testID="settings-dictionary-local-index-failed"
-          role="alert"
-          class="text-xs text-destructive-ink"
-        >
-          {t("settings.dictionary.local.indexFailed")}
-        </Text>
-      </If>
 
       <AppDialog
         testID="settings-dictionary-local-script-dialog"

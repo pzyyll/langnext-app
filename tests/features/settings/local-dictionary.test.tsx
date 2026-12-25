@@ -565,6 +565,13 @@ test("local dictionary settings: shows and clears the index status", async () =>
   await app.press("id:settings-local-open-local");
   await app.waitFor("id:settings-local-detail-card");
   await app.waitFor("id:settings-dictionary-local-index-status");
+  // The progress state belongs with the preview heading, above the dictionary rows.
+  const header = app.layout("id:settings-dictionary-local-preview-header")!;
+  const status = app.layout("id:settings-dictionary-local-index-status")!;
+  expect(status.y).toBeGreaterThanOrEqual(header.y);
+  expect(status.y + status.height).toBeLessThanOrEqual(header.y + header.height);
+  await app.waitFor("Demo dictionary");
+  expect(status.y).toBeLessThan(app.layout("id:settings-dictionary-local-source-0")!.y);
   await app.waitUntil(() => !app.shows("id:settings-dictionary-local-index-status"), {
     timeout: 4000,
   });
@@ -606,6 +613,10 @@ test("local dictionary settings: a failed index explains the fallback", async ()
   await app.press("id:settings-local-open-local");
   await app.waitFor("id:settings-local-detail-card");
   await app.waitFor("id:settings-dictionary-local-index-failed");
+  const header = app.layout("id:settings-dictionary-local-preview-header")!;
+  const failed = app.layout("id:settings-dictionary-local-index-failed")!;
+  expect(failed.y).toBeGreaterThanOrEqual(header.y);
+  expect(failed.y + failed.height).toBeLessThanOrEqual(header.y + header.height);
   expect(app.texts()).toContain("Some sources could not be indexed. The dictionaries still work.");
   expect(app.shows("id:settings-local-save")).toBe(false);
 });
