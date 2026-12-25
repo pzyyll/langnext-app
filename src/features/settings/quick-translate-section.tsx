@@ -7,7 +7,6 @@ import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
-import { buildTooltip } from "../../components/ui/tooltip";
 import { SentenceAlignmentNative } from "langnext-native";
 import {
   autoTranslatePreference,
@@ -115,38 +114,22 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
         <If when={available()}>
           <>
             <View class="mx-3 h-px bg-border" />
-            <View class="flex-row items-center justify-between gap-4 px-3 py-2">
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <Text class="text-sm font-medium text-card-foreground">{label()}</Text>
-                <View
-                  testID="settings-sentence-alignment-info"
-                  focusable
-                  accessibilityLabel={hint()}
-                  tooltip={buildTooltip(hint(), "top", {
-                    align: "start",
-                    disabled: downloadDialogOpen(),
-                  })}
-                  class="shrink-0 rounded-md p-1 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Icon name="info" tone="muted-foreground" class="size-4" />
-                </View>
-              </View>
-              <Switch
-                ref={(node) => {
-                  switchNode = node;
-                }}
-                testID="settings-sentence-alignment-switch"
-                variant="inline"
-                accessibilityLabel={label()}
-                checked={sentenceAlignmentEnabled()}
-                disabled={
-                  sentenceAlignmentSaving() ||
-                  sentenceAlignmentPendingEnable() ||
-                  (!sentenceAlignmentEnabled() && modelStatus() === "downloading")
-                }
-                onChange={(checked) => void handleSwitchChange(checked)}
-              />
-            </View>
+            <Switch
+              ref={(node) => {
+                switchNode = node;
+              }}
+              testID="settings-sentence-alignment-switch"
+              labelTestID="settings-sentence-alignment-label"
+              label={label()}
+              tooltip={hint()}
+              checked={sentenceAlignmentEnabled()}
+              disabled={
+                sentenceAlignmentSaving() ||
+                sentenceAlignmentPendingEnable() ||
+                (!sentenceAlignmentEnabled() && modelStatus() === "downloading")
+              }
+              onChange={(checked) => void handleSwitchChange(checked)}
+            />
             <If when={sentenceAlignmentPrepareFailed()}>
               <Text
                 testID="settings-alignment-prepare-error"

@@ -495,10 +495,12 @@ test("alignment settings: consent asks before downloading and recovers from canc
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
 
-  // Hovering the info view explains the download without starting one.
+  // Hovering the label explains the download without starting one.
   const requestsBeforeHover = app.requests().length;
-  await app.hover("id:settings-sentence-alignment-info");
+  await app.hover("id:settings-sentence-alignment-label");
   await app.waitFor(t("settings.quickTranslate.alignmentHelp"));
+  expect(app.accessibility(toggle)?.description).toBe(t("settings.quickTranslate.alignmentHelp"));
+  expect(app.shows("id:settings-sentence-alignment-info")).toBe(false);
   expect(app.requests()).toHaveLength(requestsBeforeHover);
 });
 
