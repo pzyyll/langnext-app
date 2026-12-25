@@ -1,6 +1,7 @@
 import type { SemanticModelAsset } from "langnext-native";
 import { expect, test } from "nsh/test";
 import type { FetchLike } from "../../../src/services/http";
+import { formatModelMegabytes } from "../../../src/services/model-download";
 import {
   canUseLocalAlignment,
   createAlignmentModel,
@@ -184,6 +185,8 @@ test("alignment download: checks local status offline and shares one verified tr
   expect(await model.checkInstalled()).toBe(false);
   expect(model.status()).toBe("missing");
   expect(model.ready()).toBe(false);
+  expect(model.totalBytes()).toBe(10);
+  expect(model.downloadedBytes()).toBe(0);
   expect(requests).toEqual([]);
 
   const first = model.download();
@@ -191,6 +194,8 @@ test("alignment download: checks local status offline and shares one verified tr
 
   await waitUntil(() => model.status() === "downloading" && model.progress() > 0);
   expect(model.status()).toBe("downloading");
+  expect(model.downloadedBytes()).toBe(7);
+  expect(model.totalBytes()).toBe(10);
   expect(model.progress()).toBeGreaterThan(0);
   expect(model.progress()).toBeLessThan(100);
   expect(requests).toEqual([
@@ -212,6 +217,8 @@ test("alignment download: checks local status offline and shares one verified tr
   expect(await second).toBe("ready");
   expect(model.status()).toBe("ready");
   expect(model.ready()).toBe(true);
+  expect(model.downloadedBytes()).toBe(10);
+  expect(model.totalBytes()).toBe(10);
   expect(requests).toHaveLength(2);
 
   // Already-installed files return ready with no extra requests.
@@ -398,4 +405,10 @@ test("alignment platform gate: Windows and macOS, never Linux", () => {
   expect(canUseLocalAlignment("windows")).toBe(true);
   expect(canUseLocalAlignment("macos")).toBe(true);
   expect(canUseLocalAlignment("linux")).toBe(false);
+});
+
+test("model byte formatting: formats decimal megabytes and clamps negatives", () => {
+  expect(formatModelMegabytes(135_138_591)).toBe("135.1");
+  expect(formatModelMegabytes(0)).toBe("0.0");
+  expect(formatModelMegabytes(-512)).toBe("0.0");
 });

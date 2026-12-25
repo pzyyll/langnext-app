@@ -17,6 +17,7 @@ import {
 } from "../../../platform/paddle-ocr-native";
 import type { FetchLike } from "../../../services/http";
 import { createLogger } from "../../../services/log";
+import { formatModelMegabytes } from "../../../services/model-download";
 import {
   isJsonObject,
   OCR_TIMEOUT_MS,
@@ -35,12 +36,7 @@ export interface CreatePaddleOcrChannelOptions {
   timeoutMs?: number;
 }
 
-const BYTES_PER_MEGABYTE = 1_000_000;
 const log = createLogger("ocr/paddle");
-
-function formatMegabytes(bytes: number): string {
-  return (bytes / BYTES_PER_MEGABYTE).toFixed(1);
-}
 
 function parsePaddleOcrConfig(raw: unknown): PaddleOcrConfig | null {
   if (!isJsonObject(raw)) return null;
@@ -171,7 +167,7 @@ export function createPaddleOcrChannel(
               {t("settings.ocr.paddleModelName")}
             </Text>
             <Text class="text-xs text-muted-foreground">
-              {t("settings.ocr.paddleSize", { mb: formatMegabytes(model.totalBytes()) })}
+              {t("settings.ocr.paddleSize", { mb: formatModelMegabytes(model.totalBytes()) })}
             </Text>
           </View>
 
@@ -218,8 +214,8 @@ export function createPaddleOcrChannel(
                   class="text-xs text-muted-foreground"
                 >
                   {t("settings.ocr.paddleDownloading", {
-                    downloaded: formatMegabytes(model.downloadedBytes()),
-                    total: formatMegabytes(model.totalBytes()),
+                    downloaded: formatModelMegabytes(model.downloadedBytes()),
+                    total: formatModelMegabytes(model.totalBytes()),
                   })}
                 </Text>
               </Progress>

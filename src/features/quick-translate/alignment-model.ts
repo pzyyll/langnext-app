@@ -54,6 +54,8 @@ export function createAlignmentModel(options: CreateAlignmentModelOptions = {}) 
     status: downloader.status,
     ready: downloader.ready,
     progress: downloader.progress,
+    downloadedBytes: downloader.downloadedBytes,
+    totalBytes: downloader.totalBytes,
     checkInstalled: downloader.checkInstalled,
     download: downloader.download,
     cancel: downloader.cancel,

@@ -48,7 +48,7 @@ export function Progress(props: {
       accessibilityLabel={props.accessibilityLabel}
       onLayout={({ bounds }) => trackWidth.set(bounds.size.width)}
       class="w-full gap-1.5"
-      trackClass={`${props.size === "sm" ? "h-1.5" : "h-2"} w-full overflow-hidden rounded-full bg-muted`}
+      trackClass={`${props.size === "sm" ? "h-1.5" : "h-2"} w-full overflow-hidden rounded-full bg-border`}
       indicatorClass={`h-full rounded-full bg-primary ${props.indeterminate ? "w-1/3 motion-reduce:opacity-70" : motion.progressValue}`}
       // Runtime animated value drives native UI-thread indeterminate sweep; rests at 0 when determinate or reduced-motion.
       indicatorStyle={{ transform: [{ translateX }] }}

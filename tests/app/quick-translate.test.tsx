@@ -330,15 +330,21 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   const modelRow = "id:settings-alignment-model";
+  const modelSize = "id:settings-alignment-model-size";
   const downloadButton = "id:settings-alignment-download";
   const cancelButton = "id:settings-alignment-download-cancel";
+  const retryButton = "id:settings-alignment-download-retry";
   const progressBar = "id:settings-alignment-download-progress-bar";
+  const progressText = "id:settings-alignment-download-progress";
+  const progressPercent = "id:settings-alignment-download-percent";
   const errorText = "id:settings-alignment-download-error";
 
   await app.waitFor(toggle);
   await app.waitFor(modelRow);
   await app.waitFor(downloadButton);
+  await app.waitFor(modelSize);
   expect(app.texts()).toContain("Multilingual E5 Small");
+  expect(app.texts().some((line) => line.includes("MB"))).toBe(true);
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.enabled(toggle)).toBe(true);
   expect(app.requests()).toHaveLength(0);
@@ -346,11 +352,21 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   await app.press(downloadButton);
   await app.waitFor(progressBar);
   await app.waitFor(cancelButton);
+  await app.waitFor(progressText);
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.enabled(toggle)).toBe(false);
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
+  expect(app.shows(modelSize)).toBe(false);
+  expect(app.shows(progressPercent)).toBe(false);
+  expect(app.texts()).toContain("Connecting…");
+  const modelRowLayout = app.layout(modelRow)!;
+  const cancelLayout = app.layout(cancelButton)!;
+  expect(cancelLayout.y).toBeGreaterThanOrEqual(modelRowLayout.y);
+  expect(cancelLayout.y + cancelLayout.height).toBeLessThanOrEqual(
+    modelRowLayout.y + modelRowLayout.height,
+  );
   expect(app.layout(progressBar)!.y).toBeGreaterThanOrEqual(
-    app.layout(modelRow)!.y + app.layout(modelRow)!.height,
+    modelRowLayout.y + modelRowLayout.height,
   );
 
   // Returning from another Settings page preserves the active app-wide transfer progress.
@@ -371,10 +387,20 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   // Manual download failure offers Retry without enabling alignment.
   await app.press(downloadButton);
   await app.waitFor(errorText);
+  await app.waitFor(retryButton);
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.enabled(toggle)).toBe(true);
   expect(app.shows("role:button[Retry]")).toBe(true);
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
+  const errorModelRowLayout = app.layout(modelRow)!;
+  const retryLayout = app.layout(retryButton)!;
+  expect(retryLayout.y).toBeGreaterThanOrEqual(errorModelRowLayout.y);
+  expect(retryLayout.y + retryLayout.height).toBeLessThanOrEqual(
+    errorModelRowLayout.y + errorModelRowLayout.height,
+  );
+  expect(app.layout(errorText)!.y).toBeGreaterThanOrEqual(
+    errorModelRowLayout.y + errorModelRowLayout.height,
+  );
 
   // Retry starts a fresh manual transfer and keeps alignment off.
   await app.press("role:button[Retry]");

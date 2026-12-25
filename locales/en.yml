@@ -356,10 +356,12 @@ settings:
     alignmentHelp: Enabling sentence alignment requires an offline download.
     semanticModel: Semantic model
     alignmentModelName: Multilingual E5 Small
+    alignmentModelSize: "%{mb} MB"
     alignmentModelDownloaded: Downloaded
     downloadAlignmentModel: Download
-    downloadingAlignmentModel: "Downloading alignment model: %{progress}%"
-    alignmentModelDownloadFailed: Could not download the alignment model.
+    alignmentModelConnecting: Connecting…
+    downloadingAlignmentModel: "%{downloaded} / %{total} MB"
+    alignmentModelDownloadFailed: Could not download the semantic model. Check your connection.
     alignmentDownloadTitle: Download alignment model?
     alignmentDownloadDescription: Sentence alignment uses the offline Multilingual E5 Small model (about 135 MB).
     downloadAndEnable: Download and enable

@@ -356,10 +356,12 @@ settings:
     alignmentHelp: 开启译文对照模式需要下载离线资源
     semanticModel: 语义模型
     alignmentModelName: Multilingual E5 Small
+    alignmentModelSize: "%{mb} MB"
     alignmentModelDownloaded: 已下载
     downloadAlignmentModel: 下载
-    downloadingAlignmentModel: "正在下载对齐模型：%{progress}%"
-    alignmentModelDownloadFailed: 无法下载对齐模型。
+    alignmentModelConnecting: 正在连接…
+    downloadingAlignmentModel: "%{downloaded} / %{total} MB"
+    alignmentModelDownloadFailed: 无法下载语义模型，请检查网络连接。
     alignmentDownloadTitle: 下载对齐模型？
     alignmentDownloadDescription: 译文对照需要使用离线 Multilingual E5 Small 模型（约 135 MB）。
     downloadAndEnable: 下载并开启

@@ -3,7 +3,13 @@ import { createHttpFetch, type FetchLike } from "./http";
 import { createLogger } from "./log";
 
 const CHUNK_BYTES = 1024 * 1024;
+const BYTES_PER_MEGABYTE = 1_000_000;
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
+
+/** Formats a model transfer byte count in decimal megabytes with one decimal place. */
+export function formatModelMegabytes(bytes: number): string {
+  return (Math.max(0, bytes) / BYTES_PER_MEGABYTE).toFixed(1);
+}
 
 export type ModelDownloadStatus = "checking" | "missing" | "downloading" | "ready" | "error";
 export type ModelDownloadOutcome = "ready" | "cancelled" | "error";
