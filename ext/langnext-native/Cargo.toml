@@ -21,7 +21,7 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 log = "0.4.35"
 mdict-analysis = { path = "../mdict-analysis" }
-nsh-core = "=0.10.1"
+nsh-core = "=0.11.0"
 ogg = "0.9.2"
 oxideav-speex = "0.0.12"
 parse-srcset = "0.1.1"

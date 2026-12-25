@@ -1,4 +1,4 @@
-import { effect, signal } from "nsh";
+import { effect, signal, untracked } from "nsh";
 import { expect, test } from "nsh/test";
 import {
   createSentencePopoverTrace,
@@ -26,7 +26,7 @@ test("sentence popover trace: reports a bounded record only when a reactive upda
     const next = revision();
     if (next === 0) return;
     trace.record("alignment-validation");
-    revision.set(next + 1);
+    untracked(() => revision.set(next + 1));
   });
   let original: unknown;
   let propagated: unknown;

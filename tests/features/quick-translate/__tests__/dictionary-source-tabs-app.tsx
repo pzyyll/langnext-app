@@ -1,4 +1,4 @@
-import { effect, mount, signal, Storage, Text, View } from "nsh";
+import { effect, mount, signal, Storage, Text, untracked, View } from "nsh";
 import { loadLanguage } from "../../../../src/features/settings/language";
 import { DictionarySourceTabs } from "../../../../src/features/quick-translate/dictionary-source-tabs";
 
@@ -49,7 +49,7 @@ function EntryBody(props: { title: string }) {
   const loaded = signal("");
   effect(() => {
     const title = props.title;
-    loaded.set(`${title}的词条`);
+    untracked(() => loaded.set(`${title}的词条`));
   });
   return <Text testID="dictionary-entry-body">{loaded()}</Text>;
 }

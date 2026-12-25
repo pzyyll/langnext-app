@@ -1,5 +1,5 @@
 import type { HistoryResult, HistorySnapshot } from "langnext-native";
-import { effect, signal } from "nsh";
+import { effect, signal, untracked } from "nsh";
 import type { WindowRef, WindowState } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
@@ -1842,7 +1842,7 @@ test("quick overlays: reporting a popover change does not subscribe to the overl
   effect(() => {
     const open = popoverOpen();
     reports.push(open);
-    controller.setMenuOpen("sentence-popover", open);
+    untracked(() => controller.setMenuOpen("sentence-popover", open));
   });
 
   popoverOpen.set(true);
