@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { Button } from "../../../components/ui/button";
 import { CredentialInput } from "../../../components/ui/credential-input";
@@ -137,7 +137,7 @@ export function AnkiSettings(props: ChannelSettingsProps<AnkiDestinationConfig>)
         void checkConnection();
       },
     };
-    props.host.onActionControlChange?.(control);
+    untracked(() => props.host.onActionControlChange?.(control));
   });
   cleanup(() => props.host.onActionControlChange?.(null));
 

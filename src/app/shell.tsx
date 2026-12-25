@@ -182,13 +182,12 @@ export function AppShell(props: AppShellProps) {
   cleanup(() => quickTranslate.dispose());
 
   effect(() => {
-    trayApi.set(
-      buildShellTrayOptions({
-        onQuickTranslate: () => quickTranslate.open(),
-        onScreenshotTranslate: () => void quickTranslate.startOcr(),
-        canScreenshotTranslate: canCaptureScreen(currentOs),
-      }),
-    );
+    const options = buildShellTrayOptions({
+      onQuickTranslate: () => quickTranslate.open(),
+      onScreenshotTranslate: () => void quickTranslate.startOcr(),
+      canScreenshotTranslate: canCaptureScreen(currentOs),
+    });
+    untracked(() => trayApi.set(options));
   });
   useApplicationMenu(currentOs);
   const shortcuts = registerTranslationShortcuts(quickTranslate, props.globalShortcut, currentOs);

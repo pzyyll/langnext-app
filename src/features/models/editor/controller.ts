@@ -189,7 +189,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       const initialized = lastConnectionFingerprint !== "";
       lastConnectionFingerprint = fingerprint;
       if (initialized) {
-        invalidateInFlight();
+        untracked(() => invalidateInFlight());
       }
     }
   });

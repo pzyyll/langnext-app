@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, type InputRef } from "nsh";
+import { cleanup, effect, signal, untracked, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
@@ -55,7 +55,7 @@ export function CredentialInput(props: CredentialInputProps) {
     const key = props.revealKey ?? "";
     if (key !== lastRevealKey) {
       lastRevealKey = key;
-      hide();
+      untracked(hide);
     }
   });
 

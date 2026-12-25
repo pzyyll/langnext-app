@@ -6,6 +6,7 @@ import {
   signal,
   Text,
   token,
+  untracked,
   View,
   WebView,
   type Accessor,
@@ -161,13 +162,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   };
 
   const fallback = (reason: DictionaryFullEntryFallback) => {
-    generation++;
-    phase.set("inactive");
-    clearReadyTimer();
-    pendingAnchor = null;
-    reportHeight(null);
-    audio.dispose();
-    props.onFallback(reason);
+    untracked(() => {
+      generation++;
+      phase.set("inactive");
+      clearReadyTimer();
+      pendingAnchor = null;
+      reportHeight(null);
+      audio.dispose();
+      props.onFallback(reason);
+    });
   };
 
   const scheduleReadyTimeout = (stepGeneration: number, documentId: string) => {
@@ -268,10 +271,12 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const addressShell = (script: string) => {
     const current = activeStep();
     if (current?.resourceKeys !== undefined) {
-      shellCommand.set({
-        documentId: current.document.documentId,
-        script: `${script}\n// ${++shellCommandRevision}`,
-      });
+      untracked(() =>
+        shellCommand.set({
+          documentId: current.document.documentId,
+          script: `${script}\n// ${++shellCommandRevision}`,
+        }),
+      );
     } else {
       web?.injectJavaScript(script);
     }
@@ -371,7 +376,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   let sentAnchorSeq = 0;
   effect(() => {
-    props.onContentTop?.(rootTop() + webTop());
+    const top = rootTop() + webTop();
+    untracked(() => props.onContentTop?.(top));
   });
 
   effect(() => {

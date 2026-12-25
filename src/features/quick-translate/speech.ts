@@ -81,7 +81,7 @@ export function createQuickSpeechCoordinator(options: {
     const owner = speechOwner();
     if (owner?.kind !== "source" || speechPhase() === "idle") return;
     if (owner.text !== session.sourceText() || owner.selection !== session.sourceLanguage()) {
-      cancel();
+      untracked(cancel);
     }
   });
 
@@ -91,7 +91,7 @@ export function createQuickSpeechCoordinator(options: {
     const drawer = session.dictionaryDrawer();
     const active = drawer.open ? drawer.active : null;
     const currentTerm = visibleDictionaryEntry(active)?.term ?? "";
-    if (currentTerm !== owner.term) cancel();
+    if (currentTerm !== owner.term) untracked(cancel);
   });
 
   effect(() => {
@@ -110,7 +110,7 @@ export function createQuickSpeechCoordinator(options: {
       card !== undefined && !card.collapsed && result?.status === "success"
         ? `${result.text}\0${result.targetLanguage}`
         : "";
-    if (current !== `${owner.text}\0${owner.language}`) cancel();
+    if (current !== `${owner.text}\0${owner.language}`) untracked(cancel);
   });
 
   effect(() => {
@@ -124,7 +124,7 @@ export function createQuickSpeechCoordinator(options: {
       card.backTranslation.status === "success"
         ? `${card.backTranslation.text}\0${card.result.sourceLanguage}`
         : "";
-    if (current !== `${owner.text}\0${owner.language}`) cancel();
+    if (current !== `${owner.text}\0${owner.language}`) untracked(cancel);
   });
 
   const pruneCardErrors = (
@@ -144,7 +144,7 @@ export function createQuickSpeechCoordinator(options: {
         changed = true;
       }
     }
-    if (changed) store.set(next);
+    if (changed) untracked(() => store.set(next));
   };
 
   effect(() => {
@@ -162,12 +162,12 @@ export function createQuickSpeechCoordinator(options: {
   });
 
   effect(() => {
-    if (speechPhase() !== "idle" && credentialSignature() !== activeCredential) cancel();
+    if (speechPhase() !== "idle" && credentialSignature() !== activeCredential) untracked(cancel);
   });
 
   effect(() => {
     if (options.playbackAllowed && !options.playbackAllowed() && speechPhase() !== "idle") {
-      cancel();
+      untracked(cancel);
     }
   });
 

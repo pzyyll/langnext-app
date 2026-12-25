@@ -220,7 +220,10 @@ function CapabilityList(props: CapabilityListProps) {
   let pendingRemoveCloseFocus: (() => void) | null = null;
 
   cleanup(() => props.onBusyChange(false));
-  effect(() => props.onRemoveDialogOpenChange(pendingRemove() !== null));
+  effect(() => {
+    const open = pendingRemove() !== null;
+    untracked(() => props.onRemoveDialogOpenChange(open));
+  });
   cleanup(() => props.onRemoveDialogOpenChange(false));
 
   // A static channel has no pressable row, so its Remove control takes focus after an add.
@@ -254,7 +257,10 @@ function CapabilityList(props: CapabilityListProps) {
     },
   });
   const isBusy = () => props.busy || mutating() || reorder.moving();
-  effect(() => props.onBusyChange(mutating() || reorder.moving()));
+  effect(() => {
+    const busy = mutating() || reorder.moving();
+    untracked(() => props.onBusyChange(busy));
+  });
 
   const channelRole = (id: string): "primary" | "backup" | null => {
     if (!props.showChannelRoles) return null;
@@ -731,7 +737,7 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
       JSON.stringify(configDraft()) !== JSON.stringify(saved) ||
       Object.values(credentialDraft()).some((value) => value.trim().length > 0) ||
       credentialAction() === "clear";
-    props.onDirtyChange?.(dirty);
+    untracked(() => props.onDirtyChange?.(dirty));
   });
   cleanup(() => props.onDirtyChange?.(false));
 
@@ -989,12 +995,16 @@ export function CapabilitySection(props: CapabilitySectionProps) {
     }
   };
 
-  effect(() => props.onAddBusyChange?.(adding() || listBusy()));
+  effect(() => {
+    const busy = adding() || listBusy();
+    untracked(() => props.onAddBusyChange?.(busy));
+  });
   cleanup(() => props.onAddBusyChange?.(false));
 
-  effect(() =>
-    props.onDialogOpenChange?.(addDialogOpen() || removeDialogOpen() || detailDialogOpen()),
-  );
+  effect(() => {
+    const open = addDialogOpen() || removeDialogOpen() || detailDialogOpen();
+    untracked(() => props.onDialogOpenChange?.(open));
+  });
   cleanup(() => props.onDialogOpenChange?.(false));
 
   effect(() => {

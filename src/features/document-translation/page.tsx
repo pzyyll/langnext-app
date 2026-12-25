@@ -1,4 +1,4 @@
-import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { contentBodyClass, isCompactPageLayout } from "../../components/layout/page-surface";
 import { motion } from "../../components/motion";
@@ -309,7 +309,7 @@ export function DocumentTranslationPage(props: DocumentTranslationPageProps) {
     const activeRoute = route();
     const name = props.view.fileName;
     if (activeRoute === "ai" && (name === null || name.toLowerCase().endsWith(".pdf"))) {
-      void pdfium.checkInstalled();
+      untracked(() => void pdfium.checkInstalled());
     }
   });
   /** Records what the toolbar now shows; a route change may also move the preset. */

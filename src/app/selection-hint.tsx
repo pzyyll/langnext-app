@@ -74,7 +74,9 @@ export function SelectionHintWindow(props: SelectionHintWindowProps) {
     const state = attached()?.state();
     if (state?.visible !== true) return;
     const resolved = resolveAnchoredDisplayPoint(press, displays());
-    if (!resolved || !boundsContainPoint(state.bounds, resolved.point)) props.onDismiss();
+    if (!resolved || !boundsContainPoint(state.bounds, resolved.point)) {
+      untracked(() => props.onDismiss());
+    }
   });
 
   return (
