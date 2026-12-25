@@ -335,6 +335,7 @@ unsafe extern "C-unwind" fn on_press_event(
             display_id,
             offset_x,
             offset_y,
+            owner_bounds: None,
         });
     }
     event.as_ptr()

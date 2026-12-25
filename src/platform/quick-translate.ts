@@ -1,10 +1,19 @@
-import type { CursorAnchor, DoubleCopyEvent, PointerPress } from "langnext-native";
+import type {
+  CursorAnchor,
+  DoubleCopyEvent,
+  PointerPress,
+  WindowBoundsAnchor,
+} from "langnext-native";
 import type { Bounds, Point, Size } from "nsh";
 import type { Display, DisplayId, WindowRef, WindowState } from "nsh/desktop";
 
 export type CursorAnchorPoint = CursorAnchor;
 export type PointerPressPoint = PointerPress;
+export type OwnerWindowBounds = WindowBoundsAnchor;
 export type DoubleCopyActivationEvent = DoubleCopyEvent;
+
+/** Tolerance (pt) when matching a popup owner's native client bounds to `WindowState`. */
+const OWNER_BOUNDS_TOLERANCE_PT = 4;
 
 export interface DoubleCopyBinding {
   onDoubleCopy: (listener: (event: DoubleCopyActivationEvent) => void) => () => void;
@@ -111,6 +120,54 @@ export function resolveAnchoredDisplayPoint(
       y: display.bounds.origin.y + anchor.offsetY / display.scaleFactor,
     },
   };
+}
+
+/**
+ * Resolves physical display-relative window bounds to screen points on the display they belong to.
+ * Returns null when the anchor is malformed, empty, or names a display that is missing or has no scale.
+ */
+export function resolveAnchoredDisplayBounds(
+  anchor: WindowBoundsAnchor | null | undefined,
+  availableDisplays: readonly Display[],
+): Bounds | null {
+  if (
+    !anchor ||
+    typeof anchor.displayId !== "string" ||
+    !Number.isFinite(anchor.offsetX) ||
+    !Number.isFinite(anchor.offsetY) ||
+    !Number.isFinite(anchor.width) ||
+    !Number.isFinite(anchor.height) ||
+    anchor.width <= 0 ||
+    anchor.height <= 0
+  ) {
+    return null;
+  }
+
+  const display = availableDisplays.find((item) => item.id === anchor.displayId);
+  if (!display || !Number.isFinite(display.scaleFactor) || display.scaleFactor <= 0) {
+    return null;
+  }
+
+  return {
+    origin: {
+      x: display.bounds.origin.x + anchor.offsetX / display.scaleFactor,
+      y: display.bounds.origin.y + anchor.offsetY / display.scaleFactor,
+    },
+    size: {
+      width: anchor.width / display.scaleFactor,
+      height: anchor.height / display.scaleFactor,
+    },
+  };
+}
+
+/** Whether two bounds rectangles agree on origin and size within `tolerance` points. */
+export function boundsMatch(a: Bounds, b: Bounds, tolerance = OWNER_BOUNDS_TOLERANCE_PT): boolean {
+  return (
+    Math.abs(a.origin.x - b.origin.x) <= tolerance &&
+    Math.abs(a.origin.y - b.origin.y) <= tolerance &&
+    Math.abs(a.size.width - b.size.width) <= tolerance &&
+    Math.abs(a.size.height - b.size.height) <= tolerance
+  );
 }
 
 /** Distance in points between a drag release and the hint's nearest edge. */

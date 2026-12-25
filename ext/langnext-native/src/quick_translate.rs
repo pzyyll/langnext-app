@@ -61,6 +61,21 @@ pub struct DoubleCopyEvent {
     pub has_valid_copy: bool,
 }
 
+/// Physical bounds of a window relative to its containing monitor's desktop rectangle.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WindowBoundsAnchor {
+    /// Stable NSH display identifier formatted identically to `displays()[i].id`.
+    pub display_id: nsh_core::desktop::DisplayId,
+    /// Horizontal origin offset in physical pixels from `rcMonitor.left`.
+    pub offset_x: f64,
+    /// Vertical origin offset in physical pixels from `rcMonitor.top`.
+    pub offset_y: f64,
+    /// Width in physical pixels.
+    pub width: f64,
+    /// Height in physical pixels.
+    pub height: f64,
+}
+
 /// Global pointer press, located like [`CursorAnchor`]: its display and physical offset.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PointerPress {
@@ -70,6 +85,8 @@ pub struct PointerPress {
     pub offset_x: f64,
     /// Vertical press offset in physical pixels from `rcMonitor.top`.
     pub offset_y: f64,
+    /// Content bounds of the owning top-level window when the press hits an owned popup of this process.
+    pub owner_bounds: Option<WindowBoundsAnchor>,
 }
 
 /// What one selection gesture reports.
@@ -790,15 +807,17 @@ fn platform_cursor_anchor() -> Option<CursorAnchor> {
 }
 
 #[cfg(windows)]
-fn monitor_anchor(point: windows_sys::Win32::Foundation::POINT) -> Option<CursorAnchor> {
+fn monitor_identity_and_rect(
+    monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR,
+) -> Option<(
+    nsh_core::desktop::DisplayId,
+    windows_sys::Win32::Foundation::RECT,
+)> {
     use windows_sys::Win32::Graphics::Gdi::{
-        DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
-        MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
+        DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, MONITORINFO, MONITORINFOEXW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::EDD_GET_DEVICE_INTERFACE_NAME;
 
-    // SAFETY: `point` is initialized by the caller.
-    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
     if monitor.is_null() {
         return None;
     }
@@ -839,11 +858,118 @@ fn monitor_anchor(point: windows_sys::Win32::Foundation::POINT) -> Option<Cursor
         utf16_z_to_string(&info.szDevice)
     };
 
+    Some((
+        nsh_core::desktop::DisplayId::from_name(stable_name.as_bytes()),
+        native,
+    ))
+}
+
+#[cfg(windows)]
+fn monitor_anchor(point: windows_sys::Win32::Foundation::POINT) -> Option<CursorAnchor> {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+
+    // SAFETY: `point` is initialized by the caller.
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    let (display_id, native) = monitor_identity_and_rect(monitor)?;
+
     Some(CursorAnchor {
-        display_id: nsh_core::desktop::DisplayId::from_name(stable_name.as_bytes()),
+        display_id,
         offset_x: f64::from(point.x - native.left),
         offset_y: f64::from(point.y - native.top),
     })
+}
+
+#[cfg(windows)]
+fn owned_popup_owner(
+    point: windows_sys::Win32::Foundation::POINT,
+) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GW_OWNER, GetAncestor, GetWindow, GetWindowThreadProcessId, WindowFromPoint,
+    };
+
+    // SAFETY: All queries are read-only user32/kernel32 calls safe on the Raw Input thread.
+    // `WindowFromPoint` skips `WS_EX_TRANSPARENT` windows, matching click-through shadow regions.
+    unsafe {
+        let hit = WindowFromPoint(point);
+        if hit.is_null() {
+            return None;
+        }
+        let current_pid = GetCurrentProcessId();
+        let mut hit_pid = 0u32;
+        GetWindowThreadProcessId(hit, &mut hit_pid);
+        if hit_pid == 0 || hit_pid != current_pid {
+            return None;
+        }
+
+        let root = {
+            let ancestor = GetAncestor(hit, GA_ROOT);
+            if ancestor.is_null() { hit } else { ancestor }
+        };
+        let mut owner = GetWindow(root, GW_OWNER);
+        if owner.is_null() {
+            return None;
+        }
+
+        // Walk chained owners (e.g. nested submenus) up to a fixed depth to find the host window.
+        for _ in 0..8 {
+            let next = GetWindow(owner, GW_OWNER);
+            if next.is_null() || next == owner {
+                break;
+            }
+            owner = next;
+        }
+
+        let mut owner_pid = 0u32;
+        GetWindowThreadProcessId(owner, &mut owner_pid);
+        (owner_pid != 0 && owner_pid == current_pid).then_some(owner)
+    }
+}
+
+#[cfg(windows)]
+fn window_content_bounds_anchor(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+) -> Option<WindowBoundsAnchor> {
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        ClientToScreen, MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+    let mut client = RECT::default();
+    let mut origin = POINT { x: 0, y: 0 };
+    // SAFETY: `client` and `origin` are initialized stack out-parameters.
+    if unsafe { GetClientRect(hwnd, &mut client) } == 0
+        || unsafe { ClientToScreen(hwnd, &mut origin) } == 0
+    {
+        return None;
+    }
+
+    let width = client.right - client.left;
+    let height = client.bottom - client.top;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+
+    // Resolve the owner against its own monitor so popups spilling onto another DPI still match.
+    // SAFETY: `hwnd` is a window handle from `owned_popup_owner`.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let (display_id, native) = monitor_identity_and_rect(monitor)?;
+
+    Some(WindowBoundsAnchor {
+        display_id,
+        offset_x: f64::from(origin.x - native.left),
+        offset_y: f64::from(origin.y - native.top),
+        width: f64::from(width),
+        height: f64::from(height),
+    })
+}
+
+#[cfg(windows)]
+fn owned_popup_owner_bounds(
+    point: windows_sys::Win32::Foundation::POINT,
+) -> Option<WindowBoundsAnchor> {
+    owned_popup_owner(point).and_then(window_content_bounds_anchor)
 }
 
 #[cfg(not(windows))]
@@ -1103,6 +1229,7 @@ fn cursor_pointer_press() -> Option<PointerPress> {
         display_id: anchor.display_id,
         offset_x: anchor.offset_x,
         offset_y: anchor.offset_y,
+        owner_bounds: owned_popup_owner_bounds(point),
     })
 }
 
@@ -1656,6 +1783,147 @@ mod tests {
             stop();
             assert!(session.is_stopped());
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_owned_popup_resolves_owner_bounds_and_skips_top_level_or_transparent() {
+        use windows_sys::Win32::Foundation::{HINSTANCE, HWND, POINT};
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GWL_EXSTYLE, LWA_ALPHA, RegisterClassExW,
+            SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
+            UnregisterClassW, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP, WindowFromPoint,
+        };
+
+        struct TestWindows {
+            class_name: Vec<u16>,
+            instance: HINSTANCE,
+            owner: HWND,
+            popup: HWND,
+        }
+
+        impl Drop for TestWindows {
+            fn drop(&mut self) {
+                // SAFETY: Destroy popup before its owner, then unregister the unique class.
+                unsafe {
+                    if !self.popup.is_null() {
+                        DestroyWindow(self.popup);
+                    }
+                    if !self.owner.is_null() {
+                        DestroyWindow(self.owner);
+                    }
+                    UnregisterClassW(self.class_name.as_ptr(), self.instance);
+                }
+            }
+        }
+
+        let id = NEXT_RAW_INPUT_CLASS_ID.fetch_add(1, Ordering::Relaxed);
+        let class_name: Vec<u16> = format!("LangnextPopupOwnerTest_{id}\0")
+            .encode_utf16()
+            .collect();
+        let empty_title: [u16; 1] = [0];
+
+        // SAFETY: Registers a unique window class for this test; `Drop` destroys both HWNDs and unregisters.
+        let windows = unsafe {
+            let instance = GetModuleHandleW(std::ptr::null());
+            let class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(raw_input_wnd_proc),
+                hInstance: instance,
+                lpszClassName: class_name.as_ptr(),
+                ..Default::default()
+            };
+            assert_ne!(
+                RegisterClassExW(&class),
+                0,
+                "RegisterClassExW should succeed"
+            );
+
+            let owner = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                class_name.as_ptr(),
+                empty_title.as_ptr(),
+                WS_OVERLAPPED,
+                100,
+                100,
+                200,
+                150,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            );
+            assert!(!owner.is_null(), "owner window should be created");
+
+            let popup = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                class_name.as_ptr(),
+                empty_title.as_ptr(),
+                WS_POPUP,
+                120,
+                260,
+                160,
+                80,
+                owner,
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            );
+            assert!(!popup.is_null(), "owned popup window should be created");
+
+            let guard = TestWindows {
+                class_name,
+                instance,
+                owner,
+                popup,
+            };
+
+            ShowWindow(guard.owner, SW_SHOWNOACTIVATE);
+            ShowWindow(guard.popup, SW_SHOWNOACTIVATE);
+            guard
+        };
+
+        let owner_center = POINT { x: 200, y: 175 };
+        let popup_center = POINT { x: 200, y: 300 };
+
+        // SAFETY: Read-only hit-test assertions against the live topmost test windows.
+        unsafe {
+            assert_eq!(
+                WindowFromPoint(owner_center),
+                windows.owner,
+                "owner test window must be hit-testable at its center"
+            );
+            assert_eq!(
+                WindowFromPoint(popup_center),
+                windows.popup,
+                "popup test window must be hit-testable at its center"
+            );
+        }
+
+        let expected_owner_bounds =
+            window_content_bounds_anchor(windows.owner).expect("owner bounds should resolve");
+        assert_eq!(
+            owned_popup_owner_bounds(popup_center),
+            Some(expected_owner_bounds)
+        );
+        assert_eq!(owned_popup_owner_bounds(owner_center), None);
+
+        // SAFETY: Apply layered click-through style matching NSH's shadow/motion-room regions.
+        unsafe {
+            SetWindowLongPtrW(
+                windows.popup,
+                GWL_EXSTYLE,
+                (WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST
+                    | WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT) as isize,
+            );
+            SetLayeredWindowAttributes(windows.popup, 0, 255, LWA_ALPHA);
+        }
+        assert_eq!(owned_popup_owner_bounds(popup_center), None);
     }
 
     #[cfg(target_os = "macos")]

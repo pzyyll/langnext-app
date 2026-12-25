@@ -2,9 +2,11 @@ import type { Display } from "nsh/desktop";
 import { expect, test } from "nsh/test";
 import {
   boundsContainPoint,
+  boundsMatch,
   canDetectSelectionDrag,
   canMonitorPointerPress,
   canUseDoubleCopy,
+  resolveAnchoredDisplayBounds,
   resolveAnchoredDisplayPoint,
   resolvePopupContentFit,
   resolvePopupPlacement,
@@ -298,6 +300,70 @@ test("quick press: popup bounds include their left and top edges and exclude rig
   expect(boundsContainPoint(bounds, { x: 610, y: 660 })).toBe(false);
   expect(boundsContainPoint(bounds, { x: 399.5, y: 480 })).toBe(false);
   expect(boundsContainPoint(bounds, { x: 610, y: 299.5 })).toBe(false);
+});
+
+test("quick press: anchored display bounds scale physical rectangles and reject invalid inputs", () => {
+  const primary = makeDisplay({ id: "disp-1x", scaleFactor: 1 });
+  const secondary = makeDisplay({
+    id: "disp-neg-2x",
+    bounds: { origin: { x: -1280, y: -120 }, size: { width: 1280, height: 800 } },
+    primary: false,
+    scaleFactor: 2,
+  });
+
+  expect(
+    resolveAnchoredDisplayBounds(
+      { displayId: "disp-neg-2x", offsetX: 800, offsetY: 600, width: 840, height: 720 },
+      [primary, secondary],
+    ),
+  ).toEqual({
+    origin: { x: -880, y: 180 },
+    size: { width: 420, height: 360 },
+  });
+
+  expect(
+    resolveAnchoredDisplayBounds(
+      { displayId: "missing", offsetX: 10, offsetY: 10, width: 100, height: 100 },
+      [primary],
+    ),
+  ).toBeNull();
+  expect(
+    resolveAnchoredDisplayBounds(
+      { displayId: "disp-1x", offsetX: 10, offsetY: 10, width: 0, height: 100 },
+      [primary],
+    ),
+  ).toBeNull();
+  expect(
+    resolveAnchoredDisplayBounds(
+      { displayId: "disp-1x", offsetX: 10, offsetY: 10, width: 100, height: -20 },
+      [primary],
+    ),
+  ).toBeNull();
+  expect(
+    resolveAnchoredDisplayBounds(
+      { displayId: "disp-1x", offsetX: Number.NaN, offsetY: 10, width: 100, height: 100 },
+      [primary],
+    ),
+  ).toBeNull();
+  expect(resolveAnchoredDisplayBounds(null, [primary])).toBeNull();
+  expect(resolveAnchoredDisplayBounds(undefined, [primary])).toBeNull();
+});
+
+test("quick press: boundsMatch accepts rounding jitter within tolerance and rejects larger shifts", () => {
+  const base = { origin: { x: 400, y: 300 }, size: { width: 420, height: 360 } };
+
+  expect(boundsMatch(base, { origin: { x: 404, y: 296 }, size: { width: 416, height: 364 } })).toBe(
+    true,
+  );
+  expect(
+    boundsMatch(base, { origin: { x: 404.1, y: 300 }, size: { width: 420, height: 360 } }),
+  ).toBe(false);
+  expect(boundsMatch(base, { origin: { x: 400, y: 300 }, size: { width: 425, height: 360 } })).toBe(
+    false,
+  );
+  expect(
+    boundsMatch(base, { origin: { x: 400, y: 300 }, size: { width: 420, height: 360 } }, 0),
+  ).toBe(true);
 });
 
 test("double copy: both desktops read the copy and the pointer, and nothing else does", () => {

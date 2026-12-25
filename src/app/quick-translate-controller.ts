@@ -20,6 +20,8 @@ import type { ScreenCaptureOverlayConfig, ScreenCapturePort } from "../platform/
 import type { SelectionTextPort, SelectionTextRead } from "../platform/selection-text";
 import {
   boundsContainPoint,
+  boundsMatch,
+  resolveAnchoredDisplayBounds,
   resolveAnchoredDisplayPoint,
   resolvePopupContentFit,
   resolvePopupPlacement,
@@ -349,8 +351,17 @@ export function createQuickTranslateController(
     if (!state?.visible) {
       return;
     }
-    const target = resolveAnchoredDisplayPoint(press, getDisplaysList());
+    const availableDisplays = getDisplaysList();
+    const target = resolveAnchoredDisplayPoint(press, availableDisplays);
     if (!target || boundsContainPoint(state.bounds, target.point)) {
+      return;
+    }
+    // Protruding anchored overlays (Select, Menu, Popover) live in owned non-activating popups.
+    const ownerBounds = resolveAnchoredDisplayBounds(press.ownerBounds, availableDisplays);
+    if (
+      ownerBounds &&
+      (boundsMatch(state.contentBounds, ownerBounds) || boundsMatch(state.bounds, ownerBounds))
+    ) {
       return;
     }
     close();
