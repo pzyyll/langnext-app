@@ -2256,7 +2256,9 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       frameless
                       class="w-full"
                       inputClass="min-h-10"
-                      autoFocus={!props.onAttachSourceInput}
+                      // Expanding remounts the editor in an active window. Let the native view
+                      // claim focus itself; the initial open still waits for window activation.
+                      autoFocus={!props.onAttachSourceInput || focusSourceAfterExpand()}
                       editable={!ocrRecognizing()}
                       initialFontStep={sourceFontStep()}
                       onFontStepChange={(step) => {

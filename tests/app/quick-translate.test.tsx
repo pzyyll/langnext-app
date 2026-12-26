@@ -117,6 +117,33 @@ test("desktop: quick window shows the caret on first activation", async () => {
   await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
 });
 
+test("desktop: quick window restores the caret after remounting through the source toggle", async () => {
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+
+  await app.keyboard.press(DEFAULT_QUICK_TRANSLATE_SHORTCUT);
+  await app.waitUntil(() => app.window("quick-translate").state()?.focused === true);
+  const input = "id:quick-translate-source";
+  const caret = `${input} >> id:rich-editor-caret`;
+  const source = "f".repeat(68);
+  await app.paste(input, { text: source });
+  expect(hasQuickSource(app, source)).toBe(true);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
+
+  await app.press("id:quick-translate-collapse-source");
+  await app.waitFor("id:quick-translate-source-preview");
+  await app.waitUntil(() => !app.shows(caret));
+  await app.press("id:quick-translate-collapse-source");
+  await app.waitFor(caret);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1);
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 0, { timeout: 1500 });
+  await app.waitUntil(() => app.viewStyle(caret)?.opacity === 1, { timeout: 1500 });
+  await app.keyboard.press("d");
+  expect(hasQuickSource(app, `${source}d`)).toBe(true);
+});
+
 test("desktop: quick window opens from production tray action, reuses existing window, and preserves active source", async () => {
   const app = await open(HARNESS_ENTRY, {
     ...viewport,
