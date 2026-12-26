@@ -82,6 +82,7 @@ import {
 } from "./source-editor";
 import { resolvePresetTemplate } from "../../modules/translation/execute";
 
+const log = createLogger("quick-translate/caret");
 const sentencePopoverLog = createLogger("quick-translate/sentence-popover");
 
 export interface QuickTranslateOcrStatus {
@@ -1850,6 +1851,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   });
 
   const expandSource = () => {
+    log.info("expand");
     focusSourceAfterExpand.set(true);
     props.session.setSourceCollapsed(false);
   };
@@ -2185,6 +2187,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                   expandSource();
                   return;
                 }
+                log.info("collapse");
                 props.session.setSourceCollapsed(true);
               }}
             >

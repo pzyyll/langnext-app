@@ -21,7 +21,8 @@ import {
   untracked,
   type Bounds,
 } from "nsh";
-import { Menu } from "nsh/desktop";
+import { currentWindow, Menu } from "nsh/desktop";
+import { createLogger, logLevel } from "../../services/log";
 import type { QuickTranslateSelectionMenu, QuickTranslateTextSelection } from "./selection-types";
 import {
   FONT_FIT_SLACK_POINTS,
@@ -255,6 +256,10 @@ function unionPageBounds(fromRaw: unknown, toRaw: unknown): Bounds | null {
   };
 }
 
+const log = createLogger("quick-translate/caret");
+let nextEditorId = 0;
+const FOCUS_SETTLE_MS = 1200;
+
 export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProps) {
   let activeProjection = buildSourceProjection(props.value);
   let lastRawValue = props.value;
@@ -313,6 +318,33 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     ],
   });
 
+  const editorId = ++nextEditorId;
+  const win = currentWindow();
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let traceNextChange = true;
+  let selectionEmpty: boolean | undefined;
+
+  // Do not subscribe the popup's focus effect to diagnostic reads or log source text.
+  function traceCaret(event: string) {
+    if (disposed || untracked(logLevel) !== "info") return;
+    untracked(() => {
+      const { anchor, head, type } = session.selection;
+      log.info(event, {
+        editorId,
+        attached: editorRef !== null,
+        windowFocused: win.state()?.focused,
+        sessionFocused: session.isFocused,
+        callbackFocused: editorFocused(),
+        editable: props.editable ?? true,
+        sessionEditable: session.isEditable,
+        composing: composing(),
+        selectionType: type,
+        empty: head !== undefined && head === anchor,
+        caret: head === undefined ? null : readPageBox(session.pageCoordsAtPos(head)),
+      });
+    });
+  }
+
   const syncExternalValue = (nextRaw: string) => {
     if (disposed || nextRaw === lastRawValue) return;
     const nextProj = buildSourceProjection(nextRaw);
@@ -333,8 +365,13 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   const handle: QuickTranslateSourceHandle = {
     focus() {
       if (disposed) return;
+      traceCaret("focus-request");
       if (editorRef) editorRef.focus();
       else session.focus();
+      if (untracked(logLevel) === "info") {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => traceCaret("settled"), FOCUS_SETTLE_MS);
+      }
     },
     blur() {
       if (disposed) return;
@@ -347,6 +384,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       const from = rawOffsetToDocPos(activeProjection, start);
       const to = rawOffsetToDocPos(activeProjection, end);
       editorRef?.setSelection(from, to);
+      traceCaret("selection-request");
     },
   };
 
@@ -437,6 +475,8 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   });
 
   cleanup(() => {
+    traceCaret("dispose");
+    clearTimeout(settleTimer);
     disposed = true;
     props.ref?.(null);
     session.dispose();
@@ -502,6 +542,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
         testID={props.testID ?? "quick-translate-source"}
         ref={(node) => {
           editorRef = node;
+          traceCaret(node ? "attach" : "detach");
           props.ref?.(node ? handle : null);
         }}
         editor={session}
@@ -542,6 +583,10 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
           if (syncingExternal) return;
           const nextNorm = readSessionPlainText(session);
           if (nextNorm === lastNormalizedValue) return;
+          if (traceNextChange) {
+            traceCaret("change");
+            traceNextChange = false;
+          }
           lastNormalizedValue = nextNorm;
           lastRawValue = nextNorm;
           activeProjection = buildSourceProjection(nextNorm);
@@ -554,6 +599,10 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
           }
         }}
         onSelectionChange={({ selection }) => {
+          if (selectionEmpty !== selection.empty) {
+            selectionEmpty = selection.empty;
+            traceCaret("selection");
+          }
           props.onSelectionChange?.({
             anchor: selection.anchor,
             head: selection.head,
@@ -588,14 +637,19 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
         }}
         onFocus={() => {
           editorFocused.set(true);
+          traceNextChange = true;
+          traceCaret("focus");
           props.onFocus?.();
         }}
         onBlur={() => {
           editorFocused.set(false);
+          traceNextChange = true;
+          traceCaret("blur");
           props.onBlur?.();
         }}
         onCompositionChange={({ composing: nextComposing }) => {
           composing.set(nextComposing);
+          traceCaret("composition");
           props.onCompositionChange?.(nextComposing);
         }}
       />
