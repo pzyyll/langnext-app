@@ -662,6 +662,10 @@ interface CapabilityDetailProps {
   onDialogOpenChange: (open: boolean) => void;
   /** Reports whether the drafts differ from the saved binding; null when the pane closes. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Optional status pill shown beside the heading. */
+  headerBadge?: () => JSX.Element | null;
+  /** Optional control pinned to the end of the heading row. */
+  headerAction?: () => JSX.Element | null;
   /** Host-owned controls the pane renders after its action row. */
   footer?: () => JSX.Element;
 }
@@ -731,15 +735,28 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
   });
 
   // A draft the user can still lose: config edited, a new key typed, or a key marked for removal.
-  effect(() => {
+  const draftDirty = () => {
     const saved = savedBinding().config;
-    const dirty =
+    return (
       JSON.stringify(configDraft()) !== JSON.stringify(saved) ||
       Object.values(credentialDraft()).some((value) => value.trim().length > 0) ||
-      credentialAction() === "clear";
+      credentialAction() === "clear"
+    );
+  };
+  effect(() => {
+    const dirty = draftDirty();
     untracked(() => props.onDirtyChange?.(dirty));
   });
   cleanup(() => props.onDirtyChange?.(false));
+
+  /** Drops every draft edit, including a pending key replacement or removal. */
+  const discardDraft = () => {
+    if (saving() || previewBusy()) return;
+    configDraft.set(savedBinding().config);
+    credentialDraft.set({});
+    credentialAction.set("keep");
+    error.set(null);
+  };
 
   const validate = () => {
     if (!props.definition.validate) return { ok: true as const };
@@ -853,6 +870,12 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
     error.set(null);
   };
 
+  const cancelClearCredential = () => {
+    if (credentialAction() !== "clear") return;
+    credentialAction.set("keep");
+    error.set(null);
+  };
+
   return (
     <View
       // Runtime native entrance motion fades the channel detail without fading the opaque background.
@@ -865,7 +888,11 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
       >
         <View class="min-w-0 flex-row items-center gap-3">
           <ChannelAvatar definition={props.definition} />
-          <SectionHeading title={t(props.definition.labelKey)} />
+          <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
+            <SectionHeading title={t(props.definition.labelKey)} />
+            <If when={props.headerBadge !== undefined}>{() => props.headerBadge!()}</If>
+          </View>
+          <If when={props.headerAction !== undefined}>{() => props.headerAction!()}</If>
         </View>
 
         <If when={credentialState() === "missing"}>
@@ -892,11 +919,13 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
                 disabled={saving() || previewBusy()}
                 savedCredential={savedCredential()}
                 credentialState={credentialState()}
+                credentialClearing={credentialAction() === "clear"}
                 credentialDraft={credentialDraft()}
                 host={settingsHost()}
                 onChange={changeConfig}
                 onCredentialChange={changeCredential}
                 onClearCredential={clearCredential}
+                onCancelClearCredential={cancelClearCredential}
               />
             );
           }}
@@ -912,33 +941,55 @@ export function CapabilityDetail(props: CapabilityDetailProps) {
         </If>
 
         <If when={!automatic() || actionControl() !== null}>
-          <View class="flex-row items-center justify-end gap-2">
-            <If when={actionControl()}>
-              {(control) => (
-                <Button
-                  testID={control().testID}
-                  variant="outline"
-                  size="sm"
-                  label={control().label()}
-                  disabled={control().disabled()}
-                  tooltip={control().tooltip?.()}
-                  onPress={() => control().press()}
-                />
-              )}
-            </If>
-            <If when={!automatic()}>
-              <Button
-                testID={`${props.testIdPrefix}-save`}
-                variant="primary"
-                size="sm"
-                label={saving() ? t("common.saving") : t("common.save")}
-                disabled={saving() || previewBusy() || !saveAvailable()}
-                onPress={() => void save()}
-              />
-            </If>
+          <View class="gap-3 border-t border-border pt-4">
+            <View class="flex-row flex-wrap items-center justify-between gap-3">
+              <If when={!automatic() && draftDirty()}>
+                <View class="flex-row items-center gap-1.5">
+                  <View class="size-1.5 shrink-0 rounded-full bg-warning" />
+                  <Text class="text-xs text-muted-foreground">
+                    {t("settings.capabilities.unsavedChanges")}
+                  </Text>
+                </View>
+              </If>
+              <View class="ml-auto flex-row flex-wrap items-center justify-end gap-2">
+                <If when={!automatic() && draftDirty()}>
+                  <Button
+                    testID={`${props.testIdPrefix}-discard-changes`}
+                    variant="ghost"
+                    size="sm"
+                    label={t("settings.capabilities.discardChanges")}
+                    disabled={saving() || previewBusy()}
+                    onPress={discardDraft}
+                  />
+                </If>
+                <If when={actionControl()}>
+                  {(control) => (
+                    <Button
+                      testID={control().testID}
+                      variant="outline"
+                      size="sm"
+                      label={control().label()}
+                      disabled={control().disabled()}
+                      tooltip={control().tooltip?.()}
+                      onPress={() => control().press()}
+                    />
+                  )}
+                </If>
+                <If when={!automatic()}>
+                  <Button
+                    testID={`${props.testIdPrefix}-save`}
+                    variant="primary"
+                    size="sm"
+                    label={saving() ? t("common.saving") : t("common.save")}
+                    disabled={saving() || previewBusy() || !saveAvailable()}
+                    onPress={() => void save()}
+                  />
+                </If>
+              </View>
+            </View>
+            <If when={props.footer !== undefined}>{() => props.footer!()}</If>
           </View>
         </If>
-        <If when={props.footer !== undefined}>{() => props.footer!()}</If>
       </Card>
     </View>
   );

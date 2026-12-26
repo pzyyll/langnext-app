@@ -310,6 +310,8 @@ settings:
     notConfigured: Not configured
     configured: Configured
     saved: Channel saved
+    unsavedChanges: Unsaved changes
+    discardChanges: Discard
     configureBeforeEnable: Configure this channel before enabling it.
     configureLabel: Configure %{name}
     detailsLabel: View %{name} details
@@ -817,7 +819,17 @@ settings:
     keyPlaceholder: Optional
     keyHelp: A saved key stays on this computer and is not encrypted.
     testConnection: Test connection
-    checking: Checking the connection…
+    checking: Checking…
+    retest: Retest
+    connection: Connection
+    destination: Destination
+    connected: Connected · 127.0.0.1:8765
+    pendingRemoveKey: Will remove on save
+    undo: Undo
+    sourceFieldMeta: First field
+    sourceFieldTip: Anki uses the first field for source text and duplicate checks
+    idleHint: Run Test connection above to load fresh options and edit the target.
+    emptyTargetText: Test the connection to choose a deck, note type, and field mapping.
     profile: Profile
     deck: Deck
     noteType: Note type
@@ -827,10 +839,14 @@ settings:
     saved: Saved
     choose: Choose
     incompatible: This note type cannot be used. Choose another.
+    status:
+      enabled: Enabled
+      disabled: Disabled
+      unconfigured: Not configured
     discardTitle: Discard unsaved Wordbook edits?
     discardDescription: The Anki choices you have not saved will be lost.
     discardConfirm: Discard
-    removeKey: Remove saved key
+    removeKey: Remove key
     failure:
       unreachable: Start Anki Desktop and check that AnkiConnect is enabled.
       unauthorized: Check the API key.

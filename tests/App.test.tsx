@@ -730,6 +730,12 @@ test("integrations: registering Anki restores a saved Wordbook target without an
   await app.waitFor("id:integrations-page");
   await app.press("id:integrations-nav-wordbook");
   await app.waitFor("id:settings-wordbook-detail-card");
+  expect(app.shows("id:settings-wordbook-saved")).toBe(true);
+  expect(app.shows("id:settings-wordbook-deck")).toBe(false);
+  expect(app.texts("id:settings-wordbook-status-badge")).toContain("Enabled");
+  const summary = app.texts("id:settings-wordbook-saved").join(" ");
+  expect(summary).toContain("Deck");
+  expect(summary).toContain("Note type");
 
   expect(storage.reads).toContain("settings.wordbook.anki.v1");
   expect(storage.backing["settings.wordbook.anki.v1"]).toBe(SAVED_ANKI_TARGET);

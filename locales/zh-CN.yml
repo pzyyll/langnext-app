@@ -310,6 +310,8 @@ settings:
     notConfigured: 未配置
     configured: 已配置
     saved: 渠道已保存
+    unsavedChanges: 有未保存的更改
+    discardChanges: 放弃更改
     configureBeforeEnable: 请先配置此渠道再启用。
     configureLabel: 配置 %{name}
     detailsLabel: 查看 %{name} 详情
@@ -811,13 +813,23 @@ settings:
       channelUnconfigured: 请先配置此渠道再启用。
   wordbook:
     provider: Anki
-    enableDestination: "启用%{destination}"
+    enableDestination: "启用 %{destination}"
     prerequisite: 请先启动 Anki Desktop 并启用 AnkiConnect，再测试连接。
     key: API 密钥
     keyPlaceholder: 可选
     keyHelp: 保存的密钥只留在这台电脑上，且不会加密。
     testConnection: 测试连接
-    checking: 正在测试连接…
+    checking: 测试中…
+    retest: 重新测试
+    connection: 连接
+    destination: 写入目标
+    connected: 已连接 · 127.0.0.1:8765
+    pendingRemoveKey: 保存后移除
+    undo: 撤销
+    sourceFieldMeta: 首字段
+    sourceFieldTip: Anki 使用笔记类型的第一个字段作为来源与查重依据
+    idleHint: 点击上方「测试连接」可读取最新列表并修改目标。
+    emptyTargetText: 测试连接后，可在此选择用户配置下的牌组、笔记类型与字段映射。
     profile: 用户配置
     deck: 牌组
     noteType: 笔记类型
@@ -827,10 +839,14 @@ settings:
     saved: 已保存
     choose: 请选择
     incompatible: 此笔记类型不能使用，请另选一个。
+    status:
+      enabled: 已启用
+      disabled: 未启用
+      unconfigured: 未配置
     discardTitle: 放弃未保存的生词本更改？
     discardDescription: 尚未保存的 Anki 选择会丢失。
     discardConfirm: 放弃
-    removeKey: 移除已保存的密钥
+    removeKey: 移除密钥
     failure:
       unreachable: 请启动 Anki Desktop，并确认已启用 AnkiConnect。
       unauthorized: 请检查 API 密钥。

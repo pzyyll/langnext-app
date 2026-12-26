@@ -4377,6 +4377,76 @@ function ankiNetwork(): Record<string, (request: StubRequest) => StubResponse> {
   };
 }
 
+/** One saved, complete Anki destination as the binding store writes it. */
+function savedAnkiTarget(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    version: 1,
+    enabled: true,
+    profile: "User 1",
+    deckId: "1550000000000",
+    deckName: "Vocabulary",
+    noteTypeId: "1550000000003",
+    noteTypeName: "基础",
+    sourceField: "正面",
+    translationField: "背面",
+    ...overrides,
+  });
+}
+
+const ANKI_CREDENTIAL_REF = "anki-saved-key";
+const ANKI_CREDENTIAL_STORAGE_KEY = "settings.wordbook.anki.credentials." + ANKI_CREDENTIAL_REF;
+
+/** The same connection route with a cloze note type that cannot take a translation. */
+function ankiNetworkWithCloze(): Record<string, (request: StubRequest) => StubResponse> {
+  const base = ankiNetwork();
+  const route = base["POST " + ANKI_URL]!;
+  return {
+    ...base,
+    ["POST " + ANKI_URL]: (request: StubRequest): StubResponse => {
+      const body = JSON.parse(request.body ?? "{}") as {
+        id?: unknown;
+        method?: string;
+        params?: { noteType?: { id?: unknown } };
+      };
+      if (body.method === "noteTypes.list") {
+        return {
+          body: {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: [
+              { id: "1550000000003", name: "基础" },
+              { id: "1550000000004", name: "Cloze" },
+            ],
+          },
+        };
+      }
+      if (body.method === "noteTypes.get" && body.params?.noteType?.id === "1550000000004") {
+        return {
+          body: {
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              id: "1550000000004",
+              name: "Cloze",
+              kind: "cloze",
+              fields: [{ name: "Text" }, { name: "Back Extra" }],
+              templates: [
+                {
+                  name: "Cloze",
+                  questionHtml: "{{cloze:Text}}",
+                  answerHtml: "{{cloze:Text}}",
+                  deck: null,
+                },
+              ],
+            },
+          },
+        };
+      }
+      return route(request);
+    },
+  };
+}
+
 test("wordbook page: saves a tested Anki target and restores it without another call", async () => {
   const app = await open(APP_ENTRY, {
     ...viewport,
@@ -4547,6 +4617,191 @@ test("wordbook page: keeps a masked key out of the binding and can remove it", a
     credentialRef?: string;
   };
   expect(removed.credentialRef).toBeUndefined();
+});
+
+test("wordbook page: header badge follows saved configuration and enabled state", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en", "settings.wordbook.anki.v1": savedAnkiTarget() },
+  });
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-status-badge");
+  expect(app.texts("id:settings-wordbook-status-badge")).toContain("Enabled");
+  expect(app.shows("role:switch[Enable Anki]")).toBe(true);
+  await app.press("id:settings-wordbook-enabled");
+  await app.waitUntil(() => app.texts("id:settings-wordbook-status-badge").includes("Disabled"));
+  expect(
+    JSON.parse(app.storage()["settings.wordbook.anki.v1"] ?? "") as { enabled?: boolean },
+  ).toMatchObject({ enabled: false });
+
+  const fresh = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+  });
+  await fresh.press("id:nav-integrations");
+  await fresh.press("id:integrations-nav-wordbook");
+  await fresh.waitFor("id:settings-wordbook-status-badge");
+  expect(fresh.texts("id:settings-wordbook-status-badge")).toContain("Not configured");
+  expect(fresh.enabled("id:settings-wordbook-enabled")).toBe(false);
+  expect(fresh.accessibility("id:settings-wordbook-enabled")?.description).toContain(
+    t("settings.wordbook.error.targetIncomplete"),
+  );
+
+  const zh = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "zh-CN" },
+  });
+  await zh.press("id:nav-integrations");
+  await zh.press("id:integrations-nav-wordbook");
+  await zh.waitFor("id:settings-wordbook-status-badge");
+  expect(zh.shows("role:switch[启用 Anki]")).toBe(true);
+  expect(zh.texts("id:settings-wordbook-status-badge")).toContain("未配置");
+});
+
+test("wordbook page: idle summary lays out saved fields and the connected editor replaces it", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en", "settings.wordbook.anki.v1": savedAnkiTarget() },
+    network: ankiNetwork(),
+  });
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-detail-card");
+  expect(app.requests()).toEqual([]);
+  expect(app.shows("id:settings-wordbook-saved")).toBe(true);
+  expect(app.shows("id:settings-wordbook-deck")).toBe(false);
+  const summaryText = app.texts("id:settings-wordbook-saved").join(" ");
+  for (const text of [
+    "Deck",
+    "Vocabulary",
+    "Note type",
+    "基础",
+    "Source field",
+    "正面",
+    "Translation field",
+    "背面",
+  ]) {
+    expect(summaryText).toContain(text);
+  }
+  expect(app.texts()).toContain(
+    "Run Test connection above to load fresh options and edit the target.",
+  );
+
+  await app.press("id:settings-wordbook-check");
+  await app.waitFor("text:User 1");
+  expect(app.shows("id:settings-wordbook-saved")).toBe(false);
+  expect(app.shows("id:settings-wordbook-deck")).toBe(true);
+  expect(app.shows("id:settings-wordbook-note-type")).toBe(true);
+  expect(app.shows("id:settings-wordbook-source")).toBe(true);
+  expect(app.shows("id:settings-wordbook-translation")).toBe(true);
+  expect(app.texts("id:settings-wordbook-source")).toEqual(["正面"]);
+  const deckBox = app.layout("id:settings-wordbook-deck")!;
+  const noteTypeBox = app.layout("id:settings-wordbook-note-type")!;
+  const sourceBox = app.layout("id:settings-wordbook-source")!;
+  const translationBox = app.layout("id:settings-wordbook-translation")!;
+  expect(noteTypeBox.y).toBe(deckBox.y);
+  expect(noteTypeBox.x).toBeGreaterThan(deckBox.x);
+  expect(translationBox.x).toBeGreaterThan(sourceBox.x);
+  // The source testID names the centered text inside its 36px well; compare row centers.
+  expect(
+    Math.abs(translationBox.y + translationBox.height / 2 - (sourceBox.y + sourceBox.height / 2)),
+  ).toBeLessThanOrEqual(1);
+  // Each saved target value is shown once: the connected editor has no second raw dump.
+  for (const value of ["Vocabulary", "基础", "正面", "背面"]) {
+    expect(app.texts().filter((text) => text === value)).toHaveLength(1);
+  }
+  expect(app.texts()).toContain("Connected · 127.0.0.1:8765");
+  expect(app.texts()).not.toContain(
+    "Run Test connection above to load fresh options and edit the target.",
+  );
+
+  // A draft edit raises the quiet unsaved footer; Discard returns the saved target.
+  await app.press("id:settings-wordbook-translation");
+  await app.waitFor("role:option[例句]");
+  await app.press("role:option[例句]");
+  await app.waitFor("id:settings-wordbook-discard-changes");
+  expect(app.texts()).toContain("Unsaved changes");
+  await app.press("id:settings-wordbook-discard-changes");
+  await app.waitUntil(() => !app.shows("id:settings-wordbook-discard-changes"));
+  await app.waitFor("id:settings-wordbook-translation >> text:背面");
+  expect(app.texts()).not.toContain("Unsaved changes");
+});
+
+test("wordbook page: an incompatible note type error sits inside the note type field", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "en" },
+    network: ankiNetworkWithCloze(),
+  });
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-check");
+  await app.press("id:settings-wordbook-check");
+  await app.waitFor("text:User 1");
+  await app.press("id:settings-wordbook-note-type");
+  await app.waitFor("role:option[Cloze]");
+  await app.press("role:option[Cloze]");
+  await app.waitFor("text:This note type cannot be used. Choose another.");
+  expect(app.shows("id:settings-wordbook-status")).toBe(false);
+  expect(app.shows("id:settings-wordbook-translation")).toBe(false);
+  expect(app.shows("id:settings-wordbook-source")).toBe(false);
+  expect(app.enabled("id:settings-wordbook-save")).toBe(false);
+  const select = app.layout("id:settings-wordbook-note-type");
+  const errorBox = app.layout("text:This note type cannot be used. Choose another.");
+  expect(select).not.toBeNull();
+  expect(errorBox).not.toBeNull();
+  expect(errorBox?.y ?? -1).toBeGreaterThan(select?.y ?? 0);
+
+  await app.press("id:settings-wordbook-note-type");
+  await app.waitFor("role:option[基础]");
+  await app.press("role:option[基础]");
+  await app.waitFor("text:正面");
+  expect(app.texts()).not.toContain("This note type cannot be used. Choose another.");
+  expect(app.shows("id:settings-wordbook-translation")).toBe(true);
+});
+
+test("wordbook page: a saved key removal can be undone before saving", async () => {
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    storage: {
+      "settings.language": "en",
+      "settings.wordbook.anki.v1": savedAnkiTarget({ credentialRef: ANKI_CREDENTIAL_REF }),
+      [ANKI_CREDENTIAL_STORAGE_KEY]: "test-key",
+    },
+  });
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-wordbook");
+  await app.waitFor("id:settings-wordbook-remove-key");
+  expect(app.shows("id:settings-wordbook-undo-remove-key")).toBe(false);
+  await app.press("id:settings-wordbook-remove-key");
+  await app.waitFor("text:Will remove on save");
+  expect(app.shows("id:settings-wordbook-undo-remove-key")).toBe(true);
+  expect(app.shows("id:settings-wordbook-discard-changes")).toBe(true);
+  expect(app.texts()).toContain("Unsaved changes");
+  // Nothing is removed until Save.
+  expect(app.storage()[ANKI_CREDENTIAL_STORAGE_KEY]).toBe("test-key");
+
+  await app.press("id:settings-wordbook-undo-remove-key");
+  await app.waitUntil(() => app.shows("id:settings-wordbook-remove-key"));
+  expect(app.shows("id:settings-wordbook-undo-remove-key")).toBe(false);
+  expect(app.texts()).not.toContain("Will remove on save");
+  expect(app.shows("id:settings-wordbook-discard-changes")).toBe(false);
+  await app.press("id:settings-wordbook-save");
+  await app.waitFor("id:toast-success");
+  expect(app.storage()[ANKI_CREDENTIAL_STORAGE_KEY]).toBe("test-key");
+  expect(
+    JSON.parse(app.storage()["settings.wordbook.anki.v1"] ?? "") as { credentialRef?: string },
+  ).toMatchObject({ credentialRef: ANKI_CREDENTIAL_REF });
+
+  await app.press("id:settings-wordbook-remove-key");
+  await app.waitFor("text:Will remove on save");
+  await app.press("id:settings-wordbook-save");
+  await app.waitUntil(() => app.storage()[ANKI_CREDENTIAL_STORAGE_KEY] === undefined);
+  expect(
+    (JSON.parse(app.storage()["settings.wordbook.anki.v1"] ?? "") as { credentialRef?: string })
+      .credentialRef,
+  ).toBeUndefined();
 });
 
 test("font: applies the saved family to the window and saves a new choice", async () => {

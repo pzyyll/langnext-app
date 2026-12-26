@@ -1,7 +1,12 @@
 import { signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Badge } from "../../components/ui/badge";
 import { Switch } from "../../components/ui/switch";
-import { getIntegrationRegistry, type ChannelBindingHost } from "../../framework/integrations";
+import {
+  getIntegrationRegistry,
+  type ChannelBinding,
+  type ChannelBindingHost,
+} from "../../framework/integrations";
 import { wordbookDestinations } from "../wordbook/destinations";
 import { CapabilityDetail } from "./capability-section";
 
@@ -12,6 +17,18 @@ function hostFor(id: string): ChannelBindingHost {
     save: (_id, config, credential) => wordbookDestinations.save(id, config, credential),
     readCredential: () => wordbookDestinations.readCredential(id),
   };
+}
+
+/** One status pill summarizes whether a saved destination can collect entries. */
+function badgeLabel(binding: ChannelBinding | null): string {
+  if (binding?.configured !== true) return t("settings.wordbook.status.unconfigured");
+  return t(
+    binding.enabled ? "settings.wordbook.status.enabled" : "settings.wordbook.status.disabled",
+  );
+}
+
+function badgeTone(binding: ChannelBinding | null): "success" | "neutral" {
+  return binding?.configured === true && binding.enabled ? "success" : "neutral";
 }
 
 /**
@@ -31,6 +48,7 @@ export function WordbookSection(props: {
       {(definition) => {
         const id = definition().id;
         const binding = () => wordbookDestinations.binding(id);
+        const configured = () => binding()?.configured === true;
         return (
           <View class="gap-3">
             <CapabilityDetail
@@ -42,13 +60,24 @@ export function WordbookSection(props: {
               hostServices={{}}
               onDialogOpenChange={() => {}}
               onDirtyChange={props.onDirtyChange}
-              footer={() => (
+              headerBadge={() => (
+                <Badge
+                  testID="settings-wordbook-status-badge"
+                  label={badgeLabel(binding())}
+                  tone={badgeTone(binding())}
+                  dot
+                />
+              )}
+              headerAction={() => (
                 <Switch
                   testID="settings-wordbook-enabled"
+                  variant="inline"
                   label={t("settings.wordbook.enableDestination", {
                     destination: t(definition().labelKey),
                   })}
                   checked={binding()?.enabled === true}
+                  disabled={!configured()}
+                  tooltip={configured() ? undefined : t("settings.wordbook.error.targetIncomplete")}
                   onChange={(checked) => {
                     enableError.set(null);
                     void wordbookDestinations.setEnabled(id, checked).then((result) => {

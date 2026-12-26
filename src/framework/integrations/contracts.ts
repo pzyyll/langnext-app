@@ -209,12 +209,16 @@ export interface ChannelSettingsProps<C = unknown> {
   disabled: boolean;
   savedCredential: boolean;
   credentialState: "unknown" | "readable" | "missing";
+  /** A saved credential is marked for removal when the draft is saved. */
+  credentialClearing?: boolean;
   credentialDraft: CredentialRecord;
   host: ChannelSettingsHost;
   /** Update the draft, or return whether the automatic write succeeded. */
   onChange(patch: Partial<C>): void | Promise<boolean>;
   onCredentialChange(field: string, value: string): void;
   onClearCredential(): void;
+  /** Keep the saved credential instead of removing it on the next save. */
+  onCancelClearCredential?: () => void;
 }
 
 /** Resolvers a list summary may use without importing feature state. */
