@@ -503,6 +503,7 @@ interface PresetCardRowProps {
   onSelectPreset: (cardId: string, presetId: string | null) => void;
   onSelectTemplate: (cardId: string, templateId: string | null) => void;
   onToggleCollapse: (cardId: string) => void;
+  onRestoreSourceFocus: () => void;
   onRemove: (cardId: string) => void;
   onRetry: (cardId: string) => void;
   onCopy: (cardId: string) => void;
@@ -538,6 +539,11 @@ function PresetCardRow(props: PresetCardRowProps) {
   let backTranslateNode: ViewRef | null = null;
   const presetMenuOpen = signal(false);
   const templateMenuOpen = signal(false);
+  const toggleCollapse = () => {
+    props.onToggleCollapse(props.card().id);
+    // A press focuses the disclosure control. Keep typing in the source without another click.
+    props.onRestoreSourceFocus();
+  };
 
   effect(() => {
     if (props.windowVisible?.() !== false) return;
@@ -613,7 +619,7 @@ function PresetCardRow(props: PresetCardRowProps) {
           if (event.pressedButton !== null) props.reorder.onTrack(event.pagePosition.y);
         }}
         onPanEnd={(event) => props.reorder.onEnd(event)}
-        onPress={() => props.onToggleCollapse(props.card().id)}
+        onPress={() => toggleCollapse()}
         class={`flex-row items-center justify-between gap-2 px-4 ${hasBody() ? "pt-3.5 pb-1.5" : "py-2.5"}`}
       >
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
@@ -725,7 +731,7 @@ function PresetCardRow(props: PresetCardRowProps) {
             accessibilityLabel={
               isCollapsed() ? t("quickTranslate.expandCard") : t("quickTranslate.collapseCard")
             }
-            onPress={() => props.onToggleCollapse(props.card().id)}
+            onPress={() => toggleCollapse()}
           >
             <Icon
               name="mdi:plus"
@@ -1976,6 +1982,9 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       if (moved && refocus) queueMicrotask(() => cardGripNodes.get(cardId)?.focus());
     });
   };
+  const restoreSourceFocus = () => {
+    queueMicrotask(() => sourceInputRef()?.focus());
+  };
 
   const ocrMessage = () => (props.ocrState ? props.ocrState().message : null);
   const ocrRecognizing = () => (props.ocrState ? props.ocrState().phase === "recognizing" : false);
@@ -2470,6 +2479,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       props.session.handleSelectCardTemplate(targetId, templateId)
                     }
                     onToggleCollapse={(targetId) => props.session.handleToggleCollapse(targetId)}
+                    onRestoreSourceFocus={restoreSourceFocus}
                     onRemove={(targetId) => props.session.handleRemoveCard(targetId)}
                     onRetry={(id) => props.session.handleRetryCard(id)}
                     onCopy={(id) => props.session.handleCopyCard(id)}
