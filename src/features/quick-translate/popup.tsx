@@ -534,6 +534,34 @@ interface PresetCardRowProps {
   windowVisible?: Accessor<boolean>;
 }
 
+const cardToggleMotion = { duration: 280, easing: "easeInOut" } as const;
+
+function CardToggleIcon(props: { collapsed: Accessor<boolean> }) {
+  const target = () => (props.collapsed() ? 0 : 1);
+  let previous = untracked(target);
+  const progress = createAnimatedValue(previous);
+  // Rotate the MDI plus strokes together to ×, then fold both onto the horizontal.
+  const inputRange = [0, 0.48, 1];
+  const horizontal = progress.interpolate({ inputRange, outputRange: ["0deg", "45deg", "0deg"] });
+  const vertical = progress.interpolate({ inputRange, outputRange: ["-90deg", "-45deg", "0deg"] });
+
+  effect(() => {
+    const next = target();
+    if (reduceMotion()) progress.set(next);
+    else if (next !== previous) void progress.timing(next, cardToggleMotion);
+    previous = next;
+  });
+  cleanup(() => void progress.stop());
+
+  return (
+    <View class="size-3.5 items-center justify-center" accessibilityElementsHidden>
+      {/* Bind both rotations to the same native animation so interruptions stay in sync. */}
+      <View class="w-2 h-px bg-muted-foreground" style={{ rotate: horizontal }} />
+      <View class="absolute w-2 h-px bg-muted-foreground" style={{ rotate: vertical }} />
+    </View>
+  );
+}
+
 function PresetCardRow(props: PresetCardRowProps) {
   let gripNode: ViewRef | null = null;
   let backTranslateNode: ViewRef | null = null;
@@ -728,11 +756,7 @@ function PresetCardRow(props: PresetCardRowProps) {
             }
             onPress={() => props.onToggleCollapse(props.card().id)}
           >
-            <Icon
-              name="mdi:plus"
-              tone="muted-foreground"
-              class={`size-3.5 ${motion.disclosureIcon} ${isCollapsed() ? "" : "rotate-45"}`}
-            />
+            <CardToggleIcon collapsed={isCollapsed} />
           </Button>
         </View>
       </View>

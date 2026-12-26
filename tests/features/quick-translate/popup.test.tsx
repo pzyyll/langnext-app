@@ -997,6 +997,40 @@ test("preset cards: reveals the reorder grip only while its card header is hover
   expect(gripOpacity("card-2")).toBe(1);
 });
 
+test("preset cards: disclosure reverses during a toggle and settles on the current state", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    colorScheme: "light",
+    clock: {},
+    reducedMotion: false,
+    storage: seedWithSavedCards(
+      [makePreset()],
+      [{ id: "card-1", presetId: "preset-1", templateId: null, collapsed: true }],
+    ),
+  });
+  const toggle = "id:quick-translate-card-card-1 >> id:quick-translate-collapse";
+  await app.waitFor(toggle);
+  const capture = async (name: string) => {
+    const dir = process.env.LANGNEXT_VISUAL_DIR;
+    if (dir) await app.screenshot(`${dir}/card-${name}.png`);
+  };
+  app.clock!.pause();
+  await capture("plus");
+  await app.press(toggle);
+  await app.clock!.runFor(135);
+  await capture("cross");
+  await app.press(toggle);
+  await app.clock!.runFor(320);
+  expect(app.shows("label:Expand card")).toBe(true);
+  await capture("reversed");
+  await app.press(toggle);
+  await app.clock!.runFor(200);
+  await capture("flat");
+  await app.clock!.runFor(120);
+  expect(app.shows("label:Collapse card")).toBe(true);
+  await capture("minus");
+});
+
 test("preset cards: toggles collapse from the card header and keeps drag separate", async () => {
   const app = await open(POPUP_HARNESS, {
     ...viewport,
