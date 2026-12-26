@@ -85,6 +85,7 @@ export type HarnessMode =
   | "multi-card"
   | "cancelled-query"
   | "cancelled-reverse"
+  | "source-history"
   | "tts-switch";
 
 export const POPUP_HARNESS_MODE_KEY = "__test.qt.popupMode";
@@ -525,6 +526,32 @@ function PopupHarnessApp(props: {
             onPress={() => ankiDeferred?.resolve({ ok: true })}
           />
         </If>
+        <If when={props.mode === "source-history"}>
+          <View class="flex-row gap-1">
+            <Button
+              testID="harness-deliver-ocr"
+              size="xs"
+              variant="outline"
+              label="Deliver OCR"
+              onPress={() => {
+                deliverySeq += 1;
+                sourceText.set("Captured sentence");
+                sourceDelivery.set({ kind: "ocr", seq: deliverySeq });
+              }}
+            />
+            <Button
+              testID="harness-deliver-clipboard"
+              size="xs"
+              variant="outline"
+              label="Deliver Clipboard"
+              onPress={() => {
+                deliverySeq += 1;
+                sourceText.set("Incoming clipboard");
+                sourceDelivery.set({ kind: "clipboard", seq: deliverySeq });
+              }}
+            />
+          </View>
+        </If>
         <If when={props.mode === "dictionary-delivery"}>
           <Button
             testID="harness-deliver-word"
@@ -868,6 +895,7 @@ void Promise.all([
     modeRaw === "multi-card" ||
     modeRaw === "cancelled-query" ||
     modeRaw === "cancelled-reverse" ||
+    modeRaw === "source-history" ||
     modeRaw === "tts-switch"
       ? modeRaw
       : "live";

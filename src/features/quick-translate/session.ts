@@ -219,6 +219,8 @@ export interface QuickTranslateSession {
   sourceText: Accessor<string>;
   /** The newest delivered text, or `null` when the draft was typed. */
   sourceDelivery: Accessor<SourceDelivery | null>;
+  /** Changes when a new translation or restored history replaces the source and starts a fresh edit history. */
+  sourceHistoryKey: Accessor<number>;
   sourceCollapsed: Accessor<boolean>;
   setSourceCollapsed: (collapsed: boolean) => void;
   sourceLanguage: Accessor<SourceLanguageId>;
@@ -327,6 +329,7 @@ export function createQuickTranslateSession(
 
   const cards = signal<CardViewItem[]>([]);
   const historySnapshot = signal<HistorySnapshot | null>(null);
+  const sourceHistoryKey = signal(0);
   const sourceCollapsed = signal(false);
   const sourceLanguage = signal<SourceLanguageId>(AUTO_LANGUAGE);
   const targetLanguage = signal<TargetLanguageId>(AUTO_LANGUAGE);
@@ -855,6 +858,7 @@ export function createQuickTranslateSession(
       languageDetection.cancelPending();
       languageDetection.syncText(term);
       (options.onRestoreSourceText ?? options.onSourceTextChange)(term);
+      sourceHistoryKey.update((key) => key + 1);
       sourceCollapsed.set(false);
     });
     executeAllCards("manual");
@@ -1475,6 +1479,7 @@ export function createQuickTranslateSession(
       lastHandledDeliverySeq = delivery.seq;
       // Delivered text is a translation request, whatever Auto-translate says.
       untracked(() => {
+        sourceHistoryKey.update((key) => key + 1);
         sourceCollapsed.set(delivery.kind === "clipboard" || delivery.kind === "selection");
         translateDelivery();
       });
@@ -1722,6 +1727,7 @@ export function createQuickTranslateSession(
       languageDetection.cancelPending();
       languageDetection.syncText(snapshot.sourceText);
       (options.onRestoreSourceText ?? options.onSourceTextChange)(snapshot.sourceText);
+      sourceHistoryKey.update((key) => key + 1);
       sourceCollapsed.set(false);
       historySnapshot.set(snapshot);
     });
@@ -2157,6 +2163,7 @@ export function createQuickTranslateSession(
   return {
     sourceText: options.sourceText,
     sourceDelivery: options.sourceDelivery ?? (() => null),
+    sourceHistoryKey,
     sourceCollapsed,
     setSourceCollapsed: (collapsed) => sourceCollapsed.set(collapsed),
     sourceLanguage: () => sourceLanguage(),

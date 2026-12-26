@@ -232,10 +232,47 @@ test("quick history: group multi-card translations and restore with no request o
   expect(app.requests()).toHaveLength(2);
   expect(saved.size).toBe(1);
 
+  // Restoring saved history starts a fresh edit history instead of reviving the replaced draft.
+  await app.keyboard.press("mod+z");
+  await app.clock!.runFor(100);
+  expect(hasQuickSource(app, original)).toBe(true);
+  expect(app.texts().some((text) => text.includes("Draft not sent yet"))).toBe(false);
+  expect(app.requests()).toHaveLength(2);
+
   // Once the menu has closed, Return works from the restored editor without another click.
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.requests().length === 4);
   expect(app.shows("id:quick-translate-history-results")).toBe(false);
+});
+
+test("quick window: undo and redo keep working after hiding and reopening the same translation", async () => {
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    clock: {},
+    storage: { "settings.language": "en" },
+  });
+  const source = "id:quick-translate-source";
+  const visible = () => app.window("quick-translate").state()?.visible === true;
+
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitUntil(visible);
+  await app.waitFor(source);
+  await app.type(source, "Kept draft");
+  expect(hasQuickSource(app, "Kept draft")).toBe(true);
+
+  await app.press("id:quick-translate-close");
+  await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
+  await app.press("id:harness-tray-quick-translate");
+  await app.waitUntil(() => app.window("quick-translate").state()?.focused === true);
+  await app.waitFor(source);
+  expect(hasQuickSource(app, "Kept draft")).toBe(true);
+
+  await app.keyboard.press("mod+z");
+  await app.waitUntil(() => !app.texts().includes("Kept draft"));
+  expect(hasQuickSource(app, "")).toBe(true);
+  await app.keyboard.press("mod+y");
+  await app.waitUntil(() => app.texts().includes("Kept draft"));
+  expect(hasQuickSource(app, "Kept draft")).toBe(true);
 });
 
 test("quick history: discard a late translation when a saved action replaces the draft", async () => {

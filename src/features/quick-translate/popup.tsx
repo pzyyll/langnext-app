@@ -2310,6 +2310,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       if (sourceFontStep() !== step) sourceFontStep.set(step);
                     }}
                     value={sourceText()}
+                    historyKey={props.session.sourceHistoryKey()}
                     highlightRange={activeSourceHighlight()}
                     placeholder={ocrRecognizing() ? "" : t("quickTranslate.sourcePlaceholder")}
                     accessibilityLabel={t("quickTranslate.sourceLabel")}

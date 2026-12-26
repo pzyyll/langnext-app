@@ -9,7 +9,9 @@ import {
   defineSchema,
   history,
   keymap,
+  redo,
   selectAll,
+  undo,
 } from "nsh/base";
 import {
   View,
@@ -58,6 +60,8 @@ export interface QuickTranslateSourceEditorProps {
   testID?: string;
   ref?: (handle: QuickTranslateSourceHandle | null) => void;
   value: string;
+  /** Changes only when a new translation replaces the source and starts a fresh edit history. */
+  historyKey?: number;
   placeholder?: string;
   accessibilityLabel?: string;
   highlightRange?: SourceHighlightRange | null;
@@ -260,9 +264,60 @@ const log = createLogger("quick-translate/caret");
 let nextEditorId = 0;
 const FOCUS_SETTLE_MS = 1200;
 
+interface SourceEditorInstanceProps {
+  editor: QuickTranslateSourceEditorProps;
+  autoFocus: boolean;
+  onHandle: (handle: QuickTranslateSourceHandle | null) => void;
+  onFocusChange: (focused: boolean) => void;
+}
+
 export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProps) {
-  let activeProjection = buildSourceProjection(props.value);
-  let lastRawValue = props.value;
+  let activeInstance = 0;
+  let activeHandle: QuickTranslateSourceHandle | null = null;
+  let focusedInstance = 0;
+  let nextInstance = 0;
+  const handle: QuickTranslateSourceHandle = {
+    focus: () => activeHandle?.focus(),
+    blur: () => activeHandle?.blur(),
+    setSelection: (start, end) => activeHandle?.setSelection(start, end),
+  };
+  const updateHandle = (instance: number, next: QuickTranslateSourceHandle | null) => {
+    if (next) {
+      activeInstance = instance;
+      activeHandle = next;
+      props.ref?.(handle);
+      return;
+    }
+    if (activeInstance !== instance) return;
+    activeInstance = 0;
+    activeHandle = null;
+    props.ref?.(null);
+  };
+
+  return (
+    <Each of={[props.historyKey ?? 0]} key={(key) => key}>
+      {() => {
+        const instance = ++nextInstance;
+        return (
+          <SourceEditorInstance
+            editor={props}
+            autoFocus={Boolean(props.autoFocus) || focusedInstance !== 0}
+            onHandle={(next) => updateHandle(instance, next)}
+            onFocusChange={(focused) => {
+              if (focused) focusedInstance = instance;
+              else if (focusedInstance === instance) focusedInstance = 0;
+            }}
+          />
+        );
+      }}
+    </Each>
+  );
+}
+
+function SourceEditorInstance(props: SourceEditorInstanceProps) {
+  const editor = props.editor;
+  let activeProjection = buildSourceProjection(editor.value);
+  let lastRawValue = editor.value;
   let lastNormalizedValue = activeProjection.normalized;
   let syncingExternal = false;
   let editorRef: RichEditorRef | null = null;
@@ -277,9 +332,9 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   const fieldWidth = signal(0);
   const contentHeight = signal(0);
   const probeHeights = signal<number[]>(FONT_SIZE_STEPS.map(() => 0));
-  const initialStep = clampFontStep(props.initialFontStep ?? LARGEST_FONT_STEP);
+  const initialStep = clampFontStep(editor.initialFontStep ?? LARGEST_FONT_STEP);
   const stepIndex = signal(initialStep);
-  let lastSteppedText = props.value;
+  let lastSteppedText = editor.value;
   let lastSteppedWidth = 0;
   let maxAllowedStep = LARGEST_FONT_STEP;
 
@@ -289,17 +344,21 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
 
   // The editor's keymap names chords with a hyphen, and it resolves `Mod` once: naming each
   // platform's select-all keeps the editor responding when the window runs another key map.
-  const selectAllPlugin = keymap({
+  // History supplies the undo stack, but its key bindings belong to the starter kit.
+  const editingKeymap = keymap({
     "Mod-a": selectAll(),
     "Ctrl-a": selectAll(),
     "Cmd-a": selectAll(),
+    "Mod-z": undo(),
+    "Shift-Mod-z": redo(),
+    "Mod-y": redo(),
   });
 
   const enterPlugin = new RichEditorPlugin("quick-translate-source-enter");
   enterPlugin.captureKeys(["Enter"], (key) => {
     if (disposed || key !== "Enter") return;
     if (!composing()) {
-      props.onSubmitEditing?.();
+      editor.onSubmitEditing?.();
     }
   });
   const highlightPlugin = new RichEditorPlugin(HIGHLIGHT_DECORATION_KEY);
@@ -309,7 +368,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     content: buildPlainDocJson(activeProjection.paragraphs),
     format: "json",
     plugins: [
-      selectAllPlugin,
+      editingKeymap,
       shiftEnterPlugin,
       enterPlugin,
       highlightPlugin,
@@ -335,7 +394,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
         windowFocused: win.state()?.focused,
         sessionFocused: session.isFocused,
         callbackFocused: editorFocused(),
-        editable: props.editable ?? true,
+        editable: editor.editable ?? true,
         sessionEditable: session.isEditable,
         composing: composing(),
         selectionType: type,
@@ -380,7 +439,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     },
     setSelection(start: number, end: number) {
       if (disposed) return;
-      syncExternalValue(props.value);
+      syncExternalValue(editor.value);
       const from = rawOffsetToDocPos(activeProjection, start);
       const to = rawOffsetToDocPos(activeProjection, end);
       editorRef?.setSelection(from, to);
@@ -389,7 +448,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
   };
 
   effect(() => {
-    enterPlugin.capturing = Boolean(props.onSubmitEditing || props.singleLine);
+    enterPlugin.capturing = Boolean(editor.onSubmitEditing || editor.singleLine);
   });
 
   const applyHighlightDecorations = (range: SourceHighlightRange | null | undefined) => {
@@ -412,20 +471,20 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
 
   // Sync external `value` and sentence highlight decorations in order so CRLF projections match.
   effect(() => {
-    const nextRaw = props.value;
-    const range = props.highlightRange;
+    const nextRaw = editor.value;
+    const range = editor.highlightRange;
     docRevision();
     syncExternalValue(nextRaw);
     applyHighlightDecorations(range);
   });
 
   effect(() => {
-    const text = props.value;
+    const text = editor.value;
     const width = fieldWidth();
     const heights = probeHeights();
     const scale = fontScale();
-    const budget = props.maxHeight ?? fontFitBudget(scale);
-    const slack = props.maxHeight !== undefined ? FONT_FIT_SLACK_POINTS : fontFitSlack(scale);
+    const budget = editor.maxHeight ?? fontFitBudget(scale);
+    const slack = editor.maxHeight !== undefined ? FONT_FIT_SLACK_POINTS : fontFitSlack(scale);
     if (!text) {
       maxAllowedStep = LARGEST_FONT_STEP;
       lastSteppedText = "";
@@ -434,7 +493,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       if (currentStep !== LARGEST_FONT_STEP) {
         untracked(() => {
           stepIndex.set(LARGEST_FONT_STEP);
-          props.onFontStepChange?.(LARGEST_FONT_STEP);
+          editor.onFontStepChange?.(LARGEST_FONT_STEP);
         });
       }
       return;
@@ -469,7 +528,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     if (nextStep !== untracked(stepIndex)) {
       untracked(() => {
         stepIndex.set(nextStep);
-        props.onFontStepChange?.(nextStep);
+        editor.onFontStepChange?.(nextStep);
       });
     }
   });
@@ -478,7 +537,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     traceCaret("dispose");
     clearTimeout(settleTimer);
     disposed = true;
-    props.ref?.(null);
+    props.onHandle(null);
     session.dispose();
   });
 
@@ -489,7 +548,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       tab: () => {},
       "shift+tab": () => {},
     };
-    if (!props.escapeHandled) {
+    if (!editor.escapeHandled) {
       bindings.escape = () => {};
     }
     const unbind = appKeymap.bind(bindings, {
@@ -500,22 +559,22 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
     cleanup(unbind);
   });
 
-  const editable = () => props.editable ?? true;
+  const editable = () => editor.editable ?? true;
   const stepClass = () => FONT_SIZE_STEPS[stepIndex()] ?? FONT_SIZE_STEPS[0];
-  const fontWeightClass = () => (props.frameless && stepIndex() >= 2 ? "font-medium" : "");
+  const fontWeightClass = () => (editor.frameless && stepIndex() >= 2 ? "font-medium" : "");
   const rootClass = () => {
-    const minHeight = props.inputClass ?? "min-h-24";
-    if (props.frameless) {
+    const minHeight = editor.inputClass ?? "min-h-24";
+    if (editor.frameless) {
       return `w-full bg-transparent ${minHeight}`;
     }
     return `w-full rounded-xl border border-input bg-background px-3 py-2 focus-within:border-ring ${minHeight}`;
   };
-  const measureClass = () => props.measureClass ?? fontMeasureClass(props.inputClass);
+  const measureClass = () => editor.measureClass ?? fontMeasureClass(editor.inputClass);
 
   return (
     <View
       disabled={!editable()}
-      class={`relative ${!editable() ? "opacity-60" : ""} ${props.class ?? "w-full"}`}
+      class={`relative ${!editable() ? "opacity-60" : ""} ${editor.class ?? "w-full"}`}
       onLayout={({ bounds }) => {
         if (bounds.size.width > 0 && bounds.size.width !== fieldWidth()) {
           fieldWidth.set(bounds.size.width);
@@ -523,12 +582,12 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
       }}
     >
       <FontProbes
-        text={props.value}
+        text={editor.value}
         width={fieldWidth()}
-        frameless={Boolean(props.frameless)}
+        frameless={Boolean(editor.frameless)}
         measureClass={measureClass()}
         onHeight={(index, height, measured) => {
-          if (comparableMeasureText(measured) !== comparableMeasureText(props.value)) return;
+          if (comparableMeasureText(measured) !== comparableMeasureText(editor.value)) return;
           if (measurementLooksCollapsed(measured, fieldWidth(), height, index)) return;
           probeHeights.update((prev: number[]) => {
             if (prev[index] === height) return prev;
@@ -539,17 +598,17 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
         }}
       />
       <RichEditor
-        testID={props.testID ?? "quick-translate-source"}
+        testID={editor.testID ?? "quick-translate-source"}
         ref={(node) => {
           editorRef = node;
           traceCaret(node ? "attach" : "detach");
-          props.ref?.(node ? handle : null);
+          props.onHandle(node ? handle : null);
         }}
         editor={session}
         editable={editable()}
         autoFocus={props.autoFocus}
-        placeholder={props.placeholder}
-        accessibilityLabel={props.accessibilityLabel}
+        placeholder={editor.placeholder}
+        accessibilityLabel={editor.accessibilityLabel}
         classes={{
           root: rootClass(),
           placeholder: `${stepClass()} ${fontWeightClass()} text-muted-foreground`,
@@ -559,7 +618,7 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
         }}
         styles={{
           // Runtime font-step metrics and caller maxHeight budget cannot use static utilities.
-          root: props.maxHeight !== undefined ? { maxHeight: props.maxHeight } : undefined,
+          root: editor.maxHeight !== undefined ? { maxHeight: editor.maxHeight } : undefined,
           nodes: {
             paragraph: {
               fontSize: FONT_STEP_POINTS[stepIndex()],
@@ -568,12 +627,12 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
           },
         }}
         onPasteFiles={
-          props.onPasteImage
+          editor.onPasteImage
             ? (event) => {
                 const image = event.paste.files.find(
                   (file) => file.mime.startsWith("image/") && file.data.byteLength > 0,
                 );
-                if (image) props.onPasteImage?.(new Uint8Array(image.data));
+                if (image) editor.onPasteImage?.(new Uint8Array(image.data));
               }
             : undefined
         }
@@ -590,8 +649,8 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
           lastNormalizedValue = nextNorm;
           lastRawValue = nextNorm;
           activeProjection = buildSourceProjection(nextNorm);
-          applyHighlightDecorations(props.highlightRange);
-          props.onChangeText?.(nextNorm);
+          applyHighlightDecorations(editor.highlightRange);
+          editor.onChangeText?.(nextNorm);
         }}
         onContentSizeChange={({ contentSize }) => {
           if (contentSize.height !== contentHeight()) {
@@ -603,27 +662,27 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
             selectionEmpty = selection.empty;
             traceCaret("selection");
           }
-          props.onSelectionChange?.({
+          editor.onSelectionChange?.({
             anchor: selection.anchor,
             head: selection.head,
             empty: selection.empty,
           });
           if (selection.empty) {
             hasNonEmptySelection = false;
-            props.onTextSelectionChange?.(null);
+            editor.onTextSelectionChange?.(null);
             return;
           }
           const from = Math.min(selection.anchor, selection.head);
           const to = Math.max(selection.anchor, selection.head);
           const text = session.textBetween(from, to, "\n");
           hasNonEmptySelection = text.length > 0;
-          if (!props.onTextSelectionChange) return;
+          if (!editor.onTextSelectionChange) return;
           if (!text) {
-            props.onTextSelectionChange(null);
+            editor.onTextSelectionChange(null);
             return;
           }
           const start = session.textBetween(0, from, "\n").length;
-          props.onTextSelectionChange({
+          editor.onTextSelectionChange({
             text,
             start,
             end: start + text.length,
@@ -631,26 +690,28 @@ export function QuickTranslateSourceEditor(props: QuickTranslateSourceEditorProp
           });
         }}
         onContextMenu={(event) => {
-          if (hasNonEmptySelection && props.selectionMenu && props.selectionMenu.length > 0) {
-            void Menu.popup(props.selectionMenu, event.pagePosition);
+          if (hasNonEmptySelection && editor.selectionMenu && editor.selectionMenu.length > 0) {
+            void Menu.popup(editor.selectionMenu, event.pagePosition);
           }
         }}
         onFocus={() => {
           editorFocused.set(true);
+          props.onFocusChange(true);
           traceNextChange = true;
           traceCaret("focus");
-          props.onFocus?.();
+          editor.onFocus?.();
         }}
         onBlur={() => {
           editorFocused.set(false);
+          props.onFocusChange(false);
           traceNextChange = true;
           traceCaret("blur");
-          props.onBlur?.();
+          editor.onBlur?.();
         }}
         onCompositionChange={({ composing: nextComposing }) => {
           composing.set(nextComposing);
           traceCaret("composition");
-          props.onCompositionChange?.(nextComposing);
+          editor.onCompositionChange?.(nextComposing);
         }}
       />
     </View>
