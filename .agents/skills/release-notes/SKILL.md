@@ -40,7 +40,7 @@ Each bullet ends with the hashes of the commits whose final changes substantiate
 - Use the commit that carries the change, not a pure merge commit. List each commit only under the outcome it most directly supports.
 - Include only commits reachable in the release range whose changes survive in the final code. Leave out unrelated work and commits whose only effect is internal refactoring, tests, CI, release plumbing, or version bumps.
 - Use repository-unique abbreviated hashes unless the user asks for full SHAs. Add characters until abbreviated hashes are unambiguous.
-- Format the tail exactly as `(abc1234,def5678)`: hashes in relevance order, separated by commas, with no spaces. Never put hashes in a separate list.
+- Format the tail exactly as `(abc1234, def5678)`: hashes in relevance order, separated by a comma and a single space. Never put hashes in a separate list.
 
 ## 5. Write the output
 
@@ -48,7 +48,7 @@ Return only the Markdown body. Use these section headings in this order, and omi
 
 ### Features
 
-* **Short outcome name:** What users can now do, plus any required action or limit. (abc1234,def5678)
+* **Short outcome name:** What users can now do, plus any required action or limit. (abc1234, def5678)
 
 ### Improvements
 
