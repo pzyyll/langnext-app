@@ -1,3 +1,7 @@
+import {
+  isEmbeddingModel,
+  isEffectiveApiSupported,
+} from "../../../src/features/models/model-helpers";
 import type { Api } from "@earendil-works/pi-ai";
 import { expect, test } from "nsh/test";
 import { initializeAiModules } from "../../../src/app/ai-setup";
@@ -8,6 +12,7 @@ import {
   mergeDiscoveredCatalog,
 } from "../../../src/features/models/model-collection";
 import {
+  encodeStoredModels,
   MODELS_STORAGE_KEY,
   PROVIDERS_STORAGE_KEY,
   readModelConfiguration,
@@ -569,4 +574,50 @@ test("model configuration: unclassified nested fields never leak into the value 
     new Set(),
   );
   expect(JSON.stringify(failed)).not.toContain(marker);
+});
+
+test("embedding models cannot serve generation and explicit types override detection", () => {
+  for (const modelKey of [
+    "text-embedding-3-small",
+    "Qwen/Qwen3-Embedding-8B",
+    "BAAI/bge-m3",
+    "nomic-embed-text",
+  ]) {
+    const candidate = model({ modelKey });
+    expect(isEmbeddingModel(candidate)).toBe(true);
+    expect(isEffectiveApiSupported(CHANNEL, candidate)).toBe(false);
+    expect(isEmbeddingModel({ ...candidate, modelType: "generation" })).toBe(false);
+  }
+  expect(isEmbeddingModel(model({ modelKey: "embedded-chat" }))).toBe(false);
+  expect(isEmbeddingModel(model({ modelType: "embedding" }))).toBe(true);
+});
+
+test("portable configuration preserves an edited custom model type", async () => {
+  const manual = createManualProviderModel(
+    [],
+    {
+      providerId: CHANNEL.id,
+      presetId: CHANNEL.presetId,
+      modelKey: "custom",
+      modelType: "embedding",
+      displayNameOverride: null,
+      apiOverride: null,
+      enabled: true,
+    },
+    CHANNEL.createdAt,
+  );
+  expect(isEmbeddingModel(manual)).toBe(true);
+  const edited = applyModelConfigUpdate(
+    [manual],
+    { ...manual, presetId: CHANNEL.presetId, modelType: "generation" },
+    CHANNEL.updatedAt,
+  ).updated;
+  expect(isEmbeddingModel(edited)).toBe(false);
+  for (const item of [manual, edited]) {
+    const storage = storageOf([CHANNEL], []);
+    storage[MODELS_STORAGE_KEY] = encodeStoredModels([item]);
+    const result = await readModelConfiguration(readerOf(storage).reader, new Set());
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.items[0]!.modelType).toBe(item.modelType);
+  }
 });

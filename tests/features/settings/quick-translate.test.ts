@@ -459,3 +459,77 @@ test("alignment startup: explicit choice discards late startup restore and never
   expect(downloadRace.counts().prepareCalls).toBe(0);
   expect(downloadRace.controller.enabled()).toBe(false);
 });
+
+const remote = {
+  id: "m1",
+  name: "embed",
+  endpoint: "https://example.org/embeddings",
+  channel: "Work",
+};
+
+test("remote alignment restores without ONNX and pauses when consent no longer matches", async () => {
+  const fixture = createFixture();
+  let choices = [remote];
+  const create = () =>
+    createSentenceAlignmentController({
+      platformOs: "linux",
+      model: fixture.model,
+      storage: fixture.storage,
+      choices: () => choices,
+    });
+  const controller = create();
+  expect(await controller.confirmChoice(remote)).toBe(true);
+  expect(controller.enabled()).toBe(false);
+  expect(await controller.selectSentenceAlignment(true)).toBe("enabled");
+  const restored = create();
+  choices = [];
+  await restored.loadSentenceAlignment();
+  expect(restored.modelReady()).toBe(false);
+  choices = [remote];
+  expect(restored.choice()).toEqual(remote);
+  expect(await restored.ensureModel()).toBe(true);
+  expect(restored.modelReady()).toBe(true);
+  for (const change of [
+    { id: "m2" },
+    { name: "other" },
+    { endpoint: "https://other.org/embeddings" },
+  ]) {
+    choices = [{ ...remote, ...change }];
+    expect(restored.choice()).toBe(null);
+    expect(restored.modelReady()).toBe(false);
+    expect(await restored.ensureModel()).toBe(false);
+    expect(await restored.confirmChoice(remote)).toBe(false);
+  }
+  expect(fixture.counts().checkCalls).toBe(0);
+});
+
+test("removing installed assets disables local alignment but preserves channel consent", async () => {
+  for (const useRemote of [false, true]) {
+    const fixture = createFixture({ installed: true, initialStatus: "ready" });
+    const events: string[] = [];
+    const controller = createSentenceAlignmentController({
+      storage: fixture.storage,
+      model: fixture.model,
+      platformOs: "windows",
+      choices: () => [remote],
+      prepareSemanticModel: async () => true,
+      releaseSemanticModel: async () => {
+        events.push("release");
+      },
+      removeSemanticModel: async () => {
+        events.push("remove");
+        fixture.setInstalled(false);
+      },
+    });
+    if (useRemote) await controller.confirmChoice(remote);
+    await controller.selectSentenceAlignment(true);
+    await controller.ensureModel();
+    await controller.removeModel();
+    expect(events).toEqual(useRemote ? ["remove"] : ["release", "remove"]);
+    expect(fixture.model.ready()).toBe(false);
+    expect(controller.enabled()).toBe(useRemote);
+    expect(controller.modelReady()).toBe(useRemote);
+    await controller.loadSentenceAlignment();
+    expect(controller.enabled()).toBe(useRemote);
+  }
+});

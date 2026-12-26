@@ -780,6 +780,98 @@ test("alignment settings: existing result clears preview and highlight without r
   expect(app.requests()).toHaveLength(1);
 });
 
+for (const scenario of ["reuses pairs", "keeps translation on failure", "cancels on collapse"]) {
+  test(`channel alignment: ${scenario}`, async () => {
+    const source = "She opened the door. He stepped inside.";
+    const target = "她打开了门。他走了进去。";
+    const name = "text-embedding-3-small";
+    const endpoint = "https://api.openai.com/v1/embeddings";
+    const cancel = scenario === "cancels on collapse";
+    let attempts = 0;
+    let localCalls = 0;
+    const app = await open(HARNESS_ENTRY, {
+      ...viewport,
+      storage: {
+        ...makeSeedStorage({
+          channels: [makeChannel({ defaultApi: "openai-completions" })],
+          models: [
+            makeModel({ enabled: true }),
+            makeModel({ id: "embed", modelKey: name, enabled: true }),
+          ],
+          credentials: { "ch-openai": "sk-test" },
+        }),
+        [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
+        [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
+          cards: [{ id: "card-1", presetId: quickPreset.id }],
+        }),
+        [SENTENCE_ALIGNMENT_STORAGE_KEY]: JSON.stringify({
+          enabled: true,
+          id: "embed",
+          name,
+          endpoint,
+        }),
+      },
+      network: {
+        "POST https://api.openai.com/v1/chat/completions": {
+          status: 200,
+          body: { choices: [{ message: { content: target } }] },
+        },
+        [`POST ${endpoint}`]: () =>
+          scenario !== "keeps translation on failure"
+            ? {
+                delay: cancel && ++attempts === 1 ? 60_000 : 0,
+                status: 200,
+                body: {
+                  data: [
+                    { index: 0, embedding: [1, 0] },
+                    { index: 1, embedding: [0, 1] },
+                  ],
+                },
+              }
+            : { status: 400, body: {} },
+      },
+      modules: {
+        "langnext-native": {
+          "SentenceAlignmentNative.prepareSemanticModel": () => {
+            localCalls++;
+            return true;
+          },
+          "SentenceAlignmentNative.alignSemantic": () => {
+            localCalls++;
+            return [];
+          },
+          "SentenceAlignmentNative.embeddingInputs": [source, target],
+          "SentenceAlignmentNative.alignEmbeddings": () => [
+            { sourceStart: 0, sourceEnd: 20, targetBlockIndex: 0, targetStart: 0, targetEnd: 6 },
+            { sourceStart: 21, sourceEnd: 39, targetBlockIndex: 0, targetStart: 6, targetEnd: 12 },
+          ],
+        },
+      },
+    });
+    const requests = () => app.requests().filter((request) => request.url === endpoint);
+    await app.press("id:harness-tray-quick-translate");
+    await app.type("id:quick-translate-source", source);
+    expect(requests()).toHaveLength(0);
+    await app.keyboard.press("enter");
+    if (scenario !== "keeps translation on failure") {
+      const preview = "id:quick-translate-result-preview";
+      if (cancel) await app.waitUntil(() => requests().length === 1);
+      else await app.waitFor(preview);
+      await app.press("id:quick-translate-collapse");
+      await app.waitFor(
+        `id:quick-translate-card-card-1 >> label:${t("quickTranslate.expandCard")}`,
+      );
+      await app.press("id:quick-translate-collapse");
+      await app.waitFor(preview);
+    } else {
+      await app.waitFor("id:quick-translate-alignment-error");
+      expect(app.shows(target)).toBe(true);
+    }
+    expect(requests()).toHaveLength(cancel ? 2 : 1);
+    expect(localCalls).toBe(0);
+  });
+}
+
 test("alignment settings: collapse, expand, and Markdown toggle reuse the settled alignment", async () => {
   if (!(await headlessHasAlignmentModel())) return;
   const source = "She opened the door. He stepped inside.";

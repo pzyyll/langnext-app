@@ -21,6 +21,7 @@ import type { PersistedDraftScopes } from "./types";
 
 export interface AddModelDraftInput {
   modelKey: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   enabled: boolean;
@@ -30,6 +31,7 @@ export interface AddModelDraftInput {
 
 export interface UpdateModelDraftInput {
   id: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   capabilities: CapabilityFlags;
@@ -148,6 +150,7 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
           providerId: id,
           presetId,
           modelKey: input.modelKey,
+          modelType: input.modelType,
           displayNameOverride: input.displayNameOverride,
           apiOverride: input.apiOverride,
           enabled: input.enabled,
@@ -164,6 +167,7 @@ export function createChannelDraft(presetId: ProviderTypeId): ChannelDraft {
         {
           id: input.id,
           presetId,
+          modelType: input.modelType,
           displayNameOverride: input.displayNameOverride,
           apiOverride: input.apiOverride,
           capabilities: input.capabilities,

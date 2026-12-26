@@ -13,18 +13,15 @@ use crate::model_files::{
 };
 
 use super::{
-    SemanticModelAsset, Sentence, SentenceAlignmentPair, collect_block_sentences,
-    is_sentence_candidate,
+    SemanticModelAsset, SentenceAlignmentPair,
+    matching::{E5_MIN_COSINE, Plan},
 };
 
 const MODEL_REVISION: &str = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
 const MODEL_DIRECTORY: &str = "sentence-alignment-e5-small-int8-v1";
-const MAX_SENTENCES_PER_SIDE: usize = 64;
 const INFERENCE_BATCH_SIZE: usize = 8;
 const INFERENCE_THREADS: usize = 2;
 const EMBEDDING_PREFIX: &str = "query: ";
-const MIN_SIMILARITY: f32 = 0.82;
-const MERGE_PENALTY: f32 = 0.035;
 const MODEL_ERROR: &str = "The semantic alignment model is unavailable.";
 const INSTALL_ERROR: &str = "Could not install the semantic alignment model.";
 
@@ -192,119 +189,22 @@ pub(super) fn release() -> bool {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Match {
-    source: usize,
-    target: usize,
-    source_len: usize,
-    target_len: usize,
-}
-
-fn align_scores(
-    source_len: usize,
-    target_len: usize,
-    score: impl Fn(Match) -> Option<f32>,
-) -> Vec<Match> {
-    let width = target_len + 1;
-    let mut dp = vec![(0.0, (0, 0), None); (source_len + 1) * width];
-    for source in (0..=source_len).rev() {
-        for target in (0..=target_len).rev() {
-            let index = source * width + target;
-            if source < source_len {
-                dp[index] = (dp[index + width].0, (source + 1, target), None);
-            }
-            if target < target_len && (source == source_len || dp[index + 1].0 > dp[index].0) {
-                dp[index] = (dp[index + 1].0, (source, target + 1), None);
-            }
-            for (s, t) in [(1, 1), (1, 2), (2, 1)] {
-                if source + s > source_len || target + t > target_len {
-                    continue;
-                }
-                let step = Match {
-                    source,
-                    target,
-                    source_len: s,
-                    target_len: t,
-                };
-                let Some(similarity) = score(step) else {
-                    continue;
-                };
-                let gain = similarity - MIN_SIMILARITY - MERGE_PENALTY * (s + t - 2) as f32;
-                if gain <= 0.0 {
-                    continue;
-                }
-                let value = gain + dp[(source + s) * width + target + t].0;
-                if value > dp[index].0 {
-                    dp[index] = (value, (source + s, target + t), Some(step));
-                }
+pub(super) fn remove(directory: &Path) -> Result<(), String> {
+    let mut runtime = RUNTIME.lock().map_err(|_| MODEL_ERROR)?;
+    *runtime = None;
+    for asset in ASSETS {
+        for path in [
+            directory.join(asset.file),
+            crate::model_files::partial_path(directory, asset),
+        ] {
+            match fs::remove_file(path) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(_) => return Err("Could not remove the semantic alignment model.".into()),
             }
         }
     }
-    let mut pairs = Vec::new();
-    let (mut s, mut t) = (0, 0);
-    while s < source_len || t < target_len {
-        let (_, next, step) = dp[s * width + t];
-        pairs.extend(step);
-        (s, t) = next;
-    }
-    pairs
-}
-
-fn add_spans(sentences: &[Sentence<'_>], inputs: &mut Vec<String>) -> Vec<[Option<usize>; 2]> {
-    sentences
-        .iter()
-        .enumerate()
-        .map(|(i, sentence)| {
-            let single = inputs.len();
-            inputs.push(format!("{EMBEDDING_PREFIX}{}", sentence.text));
-            let double = sentences
-                .get(i + 1)
-                .filter(|next| next.group_id == sentence.group_id)
-                .map(|next| {
-                    let index = inputs.len();
-                    inputs.push(format!("{EMBEDDING_PREFIX}{} {}", sentence.text, next.text));
-                    index
-                });
-            [Some(single), double]
-        })
-        .collect()
-}
-
-fn similarity(a: &[f32], b: &[f32]) -> Option<f32> {
-    let score = a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
-    score.is_finite().then_some(score)
-}
-
-fn unmatched_target_tail_clauses<'a>(
-    sources: &[Sentence<'a>],
-    targets: &[Sentence<'_>],
-    step: Match,
-    next_match: Option<&Match>,
-) -> Option<[&'a str; 2]> {
-    if step.source_len != 1 || step.target_len != 1 {
-        return None;
-    }
-    let source = sources[step.source];
-    let target = targets[step.target];
-    let tail_index = step.target + 1;
-    let tail = targets.get(tail_index)?;
-    if sources
-        .get(step.source + 1)
-        .is_some_and(|next| next.group_id == source.group_id)
-        || tail.group_id != target.group_id
-        || targets
-            .get(tail_index + 1)
-            .is_some_and(|next| next.group_id == target.group_id)
-        || next_match.is_some_and(|next| next.target == tail_index)
-    {
-        return None;
-    }
-    let (head, tail) = source.text.rsplit_once([',', ';', '，', '；'])?;
-    let clauses = [head.trim_end(), tail.trim_start()];
-    clauses
-        .into_iter()
-        .all(is_sentence_candidate)
-        .then_some(clauses)
+    Ok(())
 }
 
 pub(super) fn align(
@@ -312,83 +212,28 @@ pub(super) fn align(
     source: &str,
     blocks: &[Option<String>],
 ) -> Result<Option<Vec<SentenceAlignmentPair>>, String> {
-    let mut sources = Vec::new();
-    let mut targets = Vec::new();
-    collect_block_sentences(source, 0, &mut sources, &mut Vec::new());
-    let mut target_groups = Vec::new();
-    for (index, block) in blocks.iter().enumerate() {
-        if let Some(text) = block {
-            collect_block_sentences(text, index as u32, &mut targets, &mut target_groups);
-        }
-    }
-    if sources.len() > MAX_SENTENCES_PER_SIDE
-        || targets.len() > MAX_SENTENCES_PER_SIDE
-        || !ready(directory)
-    {
+    let Some(plan) = Plan::new(source, blocks) else {
+        return Ok(None);
+    };
+    if !ready(directory) {
         return Ok(None);
     }
-    if sources.is_empty() || targets.is_empty() {
+    if plan.inputs.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let mut inputs = Vec::new();
-    let source_spans = add_spans(&sources, &mut inputs);
-    let target_spans = add_spans(&targets, &mut inputs);
     let mut runtime = RUNTIME.lock().map_err(|_| MODEL_ERROR)?;
     let model = ensure_runtime(&mut runtime, directory, false)?;
-    let embeddings = model
-        .embed(&inputs, Some(INFERENCE_BATCH_SIZE))
-        .map_err(|_| MODEL_ERROR)?;
-    let score = |step: Match| {
-        let a = source_spans[step.source][step.source_len - 1]?;
-        let b = target_spans[step.target][step.target_len - 1]?;
-        similarity(embeddings.get(a)?, embeddings.get(b)?)
+    let mut embed = |indices: &[usize]| {
+        let inputs: Vec<_> = indices
+            .iter()
+            .map(|&i| format!("{EMBEDDING_PREFIX}{}", plan.inputs[i]))
+            .collect();
+        model.embed(&inputs, Some(INFERENCE_BATCH_SIZE))
     };
-    let mut steps = align_scores(sources.len(), targets.len(), score);
-    let mut clause_inputs = Vec::new();
-    let mut candidates = Vec::new();
-    for (index, &step) in steps.iter().enumerate() {
-        if let Some(clauses) =
-            unmatched_target_tail_clauses(&sources, &targets, step, steps.get(index + 1))
-        {
-            candidates.push(index);
-            clause_inputs.extend(clauses.map(|text| format!("{EMBEDDING_PREFIX}{text}")));
-        }
-    }
-    if !clause_inputs.is_empty()
-        && let Ok(clause_embeddings) = model.embed(&clause_inputs, Some(INFERENCE_BATCH_SIZE))
-    {
-        let clause_gain = |clause: &[f32], target: usize| {
-            let score = similarity(clause, embeddings.get(target_spans[target][0]?)?)?;
-            (score > MIN_SIMILARITY).then_some(score - MIN_SIMILARITY)
-        };
-        let (clause_pairs, _) = clause_embeddings.as_chunks::<2>();
-        for (index, [head, tail]) in candidates.into_iter().zip(clause_pairs) {
-            let step = &mut steps[index];
-            if let Some(head_gain) = clause_gain(head, step.target)
-                && let Some(tail_gain) = clause_gain(tail, step.target + 1)
-                && score(*step).is_some_and(|base| head_gain + tail_gain > base - MIN_SIMILARITY)
-            {
-                step.target_len = 2;
-            }
-        }
-    }
-    drop(runtime);
-    Ok(Some(
-        steps
-            .into_iter()
-            .map(|step| {
-                let source = sources[step.source];
-                let target = targets[step.target];
-                SentenceAlignmentPair {
-                    source_start: source.utf16_start,
-                    source_end: sources[step.source + step.source_len - 1].utf16_end,
-                    target_block_index: target.block_index,
-                    target_start: target.utf16_start,
-                    target_end: targets[step.target + step.target_len - 1].utf16_end,
-                }
-            })
-            .collect(),
-    ))
+    let embeddings = embed(&(0..plan.span_count).collect::<Vec<_>>()).map_err(|_| MODEL_ERROR)?;
+    Ok(Some(plan.pairs(&embeddings, E5_MIN_COSINE, |indices| {
+        embed(indices).ok()
+    })))
 }
 
 #[cfg(test)]
@@ -576,30 +421,6 @@ mod tests {
     }
 
     #[test]
-    fn aligns_sentences_in_order_and_skips_unrelated_text() {
-        let first = Match {
-            source: 0,
-            target: 0,
-            source_len: 1,
-            target_len: 1,
-        };
-        let split = Match {
-            source: 1,
-            target: 2,
-            source_len: 1,
-            target_len: 2,
-        };
-        let scores = |candidate| {
-            if candidate == first || candidate == split {
-                Some(0.94)
-            } else {
-                Some(0.74)
-            }
-        };
-        assert_eq!(align_scores(2, 4, scores), [first, split]);
-    }
-
-    #[test]
     fn releasing_an_unloaded_runtime_keeps_the_slot_empty() {
         assert!(!release());
         assert!(!release());
@@ -628,4 +449,17 @@ mod tests {
         assert!(load(directory.path(), true).is_err());
         assert!(load(directory.path(), false).is_err());
     }
+}
+
+#[test]
+fn removes_only_the_pinned_model_and_its_partials() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    fs::write(path.join(ASSETS[0].file), "test").unwrap();
+    append(path, 1, 0, &[1]).unwrap();
+    fs::write(path.join("other"), "keep").unwrap();
+    remove(path).unwrap();
+    remove(path).unwrap();
+    assert!(path.join("other").exists());
+    assert_eq!(fs::read_dir(path).unwrap().count(), 1);
 }

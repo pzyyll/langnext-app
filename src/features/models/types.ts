@@ -3,7 +3,7 @@ import type { CredentialUpdate, ProviderTypeId } from "../../modules/ai/contract
 import type { CapabilityFlags, ModelFacts, ProviderModel } from "../../modules/ai/contracts/model";
 import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 
-export type ModelsEnabledFilter = "all" | "enabled" | "disabled";
+export type ModelsEnabledFilter = "all" | "enabled" | "disabled" | "generation" | "embedding";
 
 export interface PersistedDraftScopes {
   channel: boolean;
@@ -41,6 +41,7 @@ export interface UpdateChannelInput {
 export interface CreateManualModelInput {
   providerId: string;
   modelKey: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   enabled: boolean;
@@ -49,6 +50,7 @@ export interface CreateManualModelInput {
 
 export interface UpdateModelConfigInput {
   id: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   capabilities: CapabilityFlags;

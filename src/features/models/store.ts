@@ -113,7 +113,13 @@ function nowIso(): string {
 }
 
 function isEnabledFilter(value: string | null): value is ModelsEnabledFilter {
-  return value === "all" || value === "enabled" || value === "disabled";
+  return (
+    value === "all" ||
+    value === "enabled" ||
+    value === "disabled" ||
+    value === "generation" ||
+    value === "embedding"
+  );
 }
 
 function sortChannels(list: ProviderChannel[]): ProviderChannel[] {
@@ -781,6 +787,7 @@ export async function createManualModel(input: CreateManualModelInput): Promise<
         providerId: input.providerId,
         presetId: channel.presetId,
         modelKey: input.modelKey,
+        modelType: input.modelType,
         displayNameOverride: input.displayNameOverride ?? null,
         apiOverride: input.apiOverride,
         enabled: input.enabled,
@@ -813,6 +820,7 @@ export async function updateModelConfig(input: UpdateModelConfigInput): Promise<
       {
         id: input.id,
         presetId: channel.presetId,
+        modelType: input.modelType,
         displayNameOverride: input.displayNameOverride ?? null,
         apiOverride: input.apiOverride,
         capabilities: input.capabilities,

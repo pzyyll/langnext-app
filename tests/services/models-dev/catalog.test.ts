@@ -253,3 +253,11 @@ test("models.dev catalog: shares one refresh between concurrent loads", async ()
   expect(fetches()).toBe(1);
   expect(first).toBe(second);
 });
+
+test("catalog identifies embedding models even without a recognizable model ID", async () => {
+  const { catalog } = createHarness({
+    fetchBody: JSON.stringify({ "custom/opaque": { type: "embedding" } }),
+  });
+  const index = await catalog.load();
+  expect(index?.lookup("opaque", "custom")?.modelType).toBe("embedding");
+});

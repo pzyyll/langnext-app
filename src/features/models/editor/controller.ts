@@ -697,6 +697,7 @@ export function createChannelEditorController(props: ChannelEditorProps) {
       : input.apiOverride;
     const submission = {
       modelKey: input.modelKey,
+      modelType: input.modelType,
       displayNameOverride: input.displayNameOverride,
       apiOverride: resolvedApiOverride,
       enabled: input.enabled,

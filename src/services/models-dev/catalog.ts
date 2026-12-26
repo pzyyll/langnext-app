@@ -31,6 +31,7 @@ const httpFetch = createHttpFetch({ scope: "models-dev/catalog" });
 const NEVER_ABORTED = new AbortController().signal;
 
 export interface CatalogFacts {
+  modelType?: "embedding";
   text: boolean;
   image: boolean;
   pdf: boolean;
@@ -69,6 +70,7 @@ export interface Catalog {
 
 /** Minimal models.dev entry shape; every other field is ignored. */
 interface RawCatalogEntry {
+  type?: unknown;
   modalities?: { input?: unknown };
   limit?: { context?: unknown; output?: unknown };
 }
@@ -204,6 +206,7 @@ function mergeFacts(target: Map<string, CatalogFacts>, key: string, facts: Catal
     return;
   }
   target.set(key, {
+    ...(existing.modelType && facts.modelType ? { modelType: facts.modelType } : {}),
     text: existing.text || facts.text,
     image: existing.image || facts.image,
     pdf: existing.pdf || facts.pdf,
@@ -247,6 +250,7 @@ function factsFromEntry(entry: RawCatalogEntry): CatalogFacts {
     : [];
   const lower = inputs.map((item) => item.toLowerCase());
   return {
+    ...(entry.type === "embedding" ? { modelType: "embedding" as const } : {}),
     // Entries without input modalities still describe a text model.
     text: inputs.length === 0 || lower.includes("text"),
     image: lower.includes("image"),

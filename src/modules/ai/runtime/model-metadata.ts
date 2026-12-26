@@ -56,6 +56,7 @@ export function enrichDiscoveredModels(
         ? (options.nativeApisByKey?.get(record.modelKey) ?? null)
         : undefined;
     return {
+      ...(facts?.modelType ? { modelType: facts.modelType } : {}),
       modelKey: record.modelKey,
       displayName: record.displayName,
       contextLimit: official?.contextLimit ?? facts?.contextLimit ?? record.contextLimit ?? null,
@@ -83,6 +84,7 @@ export function lookupModelFacts(
   const official = officialOverride ?? officialModelFacts(provider, modelKey);
   if (!facts && !official) return null;
   return {
+    ...(facts?.modelType ? { modelType: facts.modelType } : {}),
     capabilities: official?.capabilities ?? capabilityFacts(facts!),
     contextLimit: official?.contextLimit ?? facts?.contextLimit ?? null,
     maxTokens: official?.maxTokens ?? facts?.maxTokens ?? null,

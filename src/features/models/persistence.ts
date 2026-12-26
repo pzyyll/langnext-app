@@ -42,6 +42,7 @@ export interface PortableModel {
   origin: ProviderModelOrigin;
   keepWhenUnused: boolean;
   enabled: boolean;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   capabilities: CapabilityFlags;
@@ -192,6 +193,9 @@ function decodeModelRecord(value: unknown): ProviderModel | null {
   const id = value.id;
   const providerId = value.providerId;
   const modelKey = value.modelKey;
+  const modelType = value.modelType;
+  if (modelType !== undefined && modelType !== "generation" && modelType !== "embedding")
+    return null;
   const origin = value.origin;
   if (!isRecordId(id) || !isRecordId(providerId)) return null;
   if (typeof modelKey !== "string" || modelKey.trim().length === 0) return null;
@@ -241,6 +245,7 @@ function decodeModelRecord(value: unknown): ProviderModel | null {
     id,
     providerId,
     modelKey,
+    modelType,
     origin,
     syncStatus,
     enabled: value.enabled,
@@ -286,6 +291,7 @@ function encodeModelRecord(item: ProviderModel): Record<string, unknown> {
   return {
     id: item.id,
     providerId: item.providerId,
+    modelType: item.modelType,
     modelKey: item.modelKey,
     origin: item.origin,
     syncStatus: item.syncStatus,
@@ -496,6 +502,7 @@ function portableModel(record: ProviderModel): PortableModel {
   return {
     id: record.id,
     providerId: record.providerId,
+    ...(record.modelType ? { modelType: record.modelType } : {}),
     modelKey: record.modelKey,
     origin: record.origin,
     keepWhenUnused: record.keepWhenUnused === true,

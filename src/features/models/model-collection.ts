@@ -20,6 +20,7 @@ export interface AddChannelModelInput {
   providerId: string;
   presetId: ProviderTypeId;
   modelKey: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   enabled: boolean;
@@ -30,6 +31,7 @@ export interface AddChannelModelInput {
 export interface UpdateChannelModelInput {
   id: string;
   presetId: ProviderTypeId;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   capabilities: CapabilityFlags;
@@ -65,6 +67,7 @@ export function createManualProviderModel(
     enabled: input.enabled,
     keepWhenUnused: true,
     displayName: null,
+    modelType: input.modelType ?? input.facts?.modelType,
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiOverride: input.apiOverride,
     capabilities: input.facts?.capabilities ?? defaultCapabilities(),
@@ -97,6 +100,7 @@ export function applyModelConfigUpdate(
   const updated: ProviderModel = {
     ...target,
     keepWhenUnused: true,
+    modelType: input.modelType ?? target.modelType,
     displayNameOverride: input.displayNameOverride?.trim() || null,
     apiOverride: input.apiOverride,
     capabilities: input.capabilities,
@@ -156,6 +160,7 @@ export function mergeDiscoveredCatalog(params: {
       updatedCount += 1;
       merged.push({
         ...prev,
+        modelType: prev.modelType ?? remote.modelType,
         keepWhenUnused: prev.keepWhenUnused ?? true,
         displayName: remote.displayName ?? prev.displayName,
         syncStatus: "active",
@@ -168,6 +173,7 @@ export function mergeDiscoveredCatalog(params: {
         id: crypto.randomUUID(),
         providerId,
         modelKey: remote.modelKey,
+        modelType: remote.modelType,
         origin: "remote",
         syncStatus: "active",
         enabled: false,

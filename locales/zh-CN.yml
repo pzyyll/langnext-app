@@ -355,7 +355,18 @@ settings:
     captureTitle: 划词与复制
   quickTranslate:
     sentenceAlignment: 译文对照
-    alignmentHelp: 开启译文对照模式需要下载离线资源
+    alignmentHelp: 匹配原文和译文中的对应句子。
+    alignmentSource: 对照模型
+    builtIn: 内置 · Multilingual E5 Small
+    unavailableChoice: 模型不可用
+    alignmentPaused: 模型不可用或配置已变更，请重新选择模型以恢复对照。
+    consentTitle: 允许使用此嵌入模型？
+    consentDescription: "开启译文对照后，Langnext 会将原文和译文发送到 %{endpoint}，由 %{name} 处理。服务商可能保留文本并收取费用。"
+    allow: 允许
+    removeModel: 移除
+    removeTitle: 移除内置模型？
+    removeDescription: 如果正在使用内置模型，译文对照将关闭。再次使用前需重新下载并开启。渠道模型不受影响。
+    removeFailed: 无法移除内置模型，请重试。
     semanticModel: 语义模型
     alignmentModelName: Multilingual E5 Small
     alignmentModelSize: "%{mb} MB"
@@ -370,7 +381,7 @@ settings:
     alignmentPendingEnable: 下载完成后自动开启
     alignmentPrepareFailed: 无法加载对齐模型。
     alignmentSaveError: 无法保存译文对照设置，请重试。
-    localOnly: 本地句对齐需要 Windows 或 macOS。
+    localOnly: 此设备无法使用内置模型。
   theme:
     title: 主题
   appearance:
@@ -1044,7 +1055,7 @@ models:
     clear: 清除模型搜索
     reset: 清除筛选
   filter:
-    label: 按状态筛选模型
+    label: 按状态或类型筛选模型
     all: 全部
     enabled: 已启用
     disabled: 已停用
@@ -1065,6 +1076,9 @@ models:
     context: "%{value} 上下文"
     max: "%{value} 输出"
   model:
+    type: 模型类型
+    generation: 生成
+    embedding: 嵌入
     add: 添加模型
     added: 已添加模型 %{key}
     id: 模型 ID
@@ -1408,6 +1422,7 @@ presets:
     description: 删除预设“%{name}”？此操作无法撤销。
     error: "无法删除预设（%{detail}）。"
 quickTranslate:
+  alignmentError: 译文对照失败。请在设置中检查嵌入模型。
   title: 快速翻译
   pin: 置顶窗口
   unpin: 取消置顶

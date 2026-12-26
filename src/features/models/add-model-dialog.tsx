@@ -6,6 +6,7 @@ import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
+import type { ProviderModel } from "../../modules/ai/contracts/model";
 import type { Api } from "@earendil-works/pi-ai";
 import type { ProviderTypeId } from "../../modules/ai/contracts/channel";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
@@ -15,9 +16,11 @@ import {
   MODEL_AUTO_NATIVE_API_VALUE,
   MODEL_DEFAULT_API_VALUE,
 } from "./model-helpers";
+import { ModelTypeField } from "./model-type-field";
 
 export interface AddModelSubmission {
   modelKey: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   autoNativeApi?: boolean;
@@ -46,6 +49,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
   const displayName = signal("");
   const apiType = signal<string>(initialApiChoice());
   const enabled = signal(true);
+  const modelType = signal<ProviderModel["modelType"]>(undefined);
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
 
@@ -53,6 +57,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
     if (props.open) {
       untracked(() => {
         modelKey.set("");
+        modelType.set(undefined);
         displayName.set("");
         apiType.set(initialApiChoice());
         enabled.set(true);
@@ -77,6 +82,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
       const autoNativeApi = choice === MODEL_AUTO_NATIVE_API_VALUE;
       await props.onSubmit({
         modelKey: key,
+        modelType: modelType(),
         displayNameOverride: displayName().trim() || null,
         apiOverride: choice === MODEL_DEFAULT_API_VALUE || autoNativeApi ? null : (choice as Api),
         ...(autoNativeApi ? { autoNativeApi: true } : {}),
@@ -153,6 +159,12 @@ export function AddModelDialog(props: AddModelDialogProps) {
         />
       </FormField>
 
+      <ModelTypeField
+        testID="add-model-type-select"
+        modelKey={modelKey()}
+        value={modelType()}
+        onChange={(value) => modelType.set(value)}
+      />
       <FormField label={t("models.column.apiType")}>
         <Select
           testID="add-model-api-select"

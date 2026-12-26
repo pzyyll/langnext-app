@@ -17,7 +17,7 @@ Langnext is a desktop translation and dictionary app built around a floating Qui
 
 - **Floating Workspace.** Summon Quick Translate (`Alt+Shift+D` on Windows, `⇧⌘D` on macOS, or from the tray) even while the main window stays hidden.
 - **Selection & Copy Triggers.** Capture text on Windows and macOS via the Translate Selection shortcut (`Alt+D` on Windows via UI Automation, `⇧⌘T` on macOS via the Accessibility API, both with optional simulated copy fallback), a floating translate button after dragging over text, or double-copy (`Ctrl+C × 2` on Windows, `⌘C × 2` on macOS).
-- **Reading & Verification.** Use local offline sentence alignment on Windows and macOS (Multilingual E5 Small) to highlight matching source and translated sentences, toggle Markdown rendering, and back-translate results.
+- **Reading & Verification.** Highlight matching sentences on Windows and macOS. Use Multilingual E5 Small offline, or select an embedding model from an OpenAI-compatible channel. After confirmation, Langnext sends the source text and translations to that channel for alignment. Charges may apply. You can also switch between Markdown and plain text or back-translate results.
 
 ### OCR & Screenshot Translation
 

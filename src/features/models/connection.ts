@@ -9,7 +9,7 @@ export interface ConnectionUrlCheck {
 
 const LOOPBACK_IPV4_PATTERN = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
-function isLoopbackHost(hostname: string): boolean {
+export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase();
   if (host === "localhost" || host === "::1" || host === "[::1]") return true;
   return LOOPBACK_IPV4_PATTERN.test(host);

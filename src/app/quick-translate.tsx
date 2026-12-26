@@ -48,6 +48,7 @@ import {
 import { appFontStyle } from "../features/settings/font";
 import {
   sentenceAlignmentEnabled,
+  sentenceAlignmentChoice,
   ensureSentenceAlignmentModel,
   releaseSentenceAlignmentModel,
   sentenceAlignmentModelReady,
@@ -245,6 +246,8 @@ function QuickTranslateWindowBody(props: {
     headerOverlays.set(next);
     session.notifyOverlayOpenChange(menuId, open);
   };
+  const alignmentChoice = computed(sentenceAlignmentChoice);
+  const alignmentReady = computed(sentenceAlignmentModelReady);
   const windowVisible = () => props.controller.isOpen() && win.state()?.visible !== false;
   const playbackAllowed = () =>
     props.controller.isOpen() && props.controller.attachedWindow()?.state()?.visible === true;
@@ -591,7 +594,8 @@ function QuickTranslateWindowBody(props: {
             windowVisible={windowVisible}
             scrollRevision={() => scrollRevision()}
             sentenceAlignmentEnabled={sentenceAlignmentEnabled}
-            semanticModelReady={() => sentenceAlignmentEnabled() && sentenceAlignmentModelReady()}
+            sentenceAlignmentChoice={alignmentChoice}
+            semanticModelReady={alignmentReady}
             onAttachSourceInput={(node) => props.controller.attachSourceInput(node)}
             speech={speech}
             selection={selection}
@@ -666,7 +670,8 @@ export function QuickTranslateWindow(props: { controller: QuickTranslateControll
 
   // The offline alignment model stays loaded only while the popup is open.
   effect(() => {
-    if (!props.controller.isOpen() || !sentenceAlignmentEnabled()) return;
+    if (!props.controller.isOpen() || !sentenceAlignmentEnabled() || sentenceAlignmentChoice())
+      return;
     void ensureSentenceAlignmentModel();
   });
 

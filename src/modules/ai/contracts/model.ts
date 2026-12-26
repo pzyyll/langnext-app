@@ -17,6 +17,7 @@ export interface CapabilityOverrides {
 
 /** Capabilities and token limits resolved from the models.dev catalog. */
 export interface ModelFacts {
+  modelType?: ProviderModel["modelType"];
   capabilities: CapabilityFlags;
   contextLimit: number | null;
   maxTokens: number | null;
@@ -30,6 +31,8 @@ export type ProviderModelSyncStatus = "active" | "missing";
 
 /** Persisted model record under a provider channel. */
 export interface ProviderModel {
+  /** Explicit classification; otherwise infer from the provider model ID. */
+  modelType?: "generation" | "embedding";
   id: string;
   providerId: string;
   modelKey: string;
@@ -74,6 +77,7 @@ export interface RemoteModelRecord {
 
 /** Normalized remote model returned by the AI client after metadata enrichment. */
 export interface DiscoveredRemoteModel {
+  modelType?: ProviderModel["modelType"];
   modelKey: string;
   displayName: string | null;
   contextLimit: number | null;

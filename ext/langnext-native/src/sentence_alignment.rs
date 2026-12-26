@@ -5,6 +5,8 @@ use std::{borrow::Cow, collections::HashMap};
 use nsh_core::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod matching;
+
 #[cfg(any(windows, target_os = "macos"))]
 mod semantic;
 
@@ -56,6 +58,36 @@ impl SentenceAlignmentNative {
         target_blocks: Vec<Option<String>>,
     ) -> Vec<SentenceAlignmentPair> {
         align_blocks(&source_text, &target_blocks)
+    }
+
+    /// Ordered raw spans and candidate clauses to embed with a provider.
+    pub fn embedding_inputs(
+        source_text: String,
+        target_blocks: Vec<Option<String>>,
+    ) -> Vec<String> {
+        matching::Plan::new(&source_text, &target_blocks)
+            .map(|plan| plan.inputs)
+            .unwrap_or_default()
+    }
+
+    /// Aligns provider vectors in the order returned by embeddingInputs.
+    pub async fn align_embeddings(
+        source_text: String,
+        target_blocks: Vec<Option<String>>,
+        embeddings: Vec<Vec<f32>>,
+        e5: bool,
+    ) -> Result<Vec<SentenceAlignmentPair>, String> {
+        blocking(move || matching::external(&source_text, &target_blocks, embeddings, e5))
+            .await
+            .map_err(|_| "The semantic alignment worker failed.")?
+    }
+
+    /// Releases the offline runtime and removes its model files.
+    pub async fn remove_semantic_model() -> Result<(), String> {
+        #[cfg(any(windows, target_os = "macos"))]
+        return semantic_worker(semantic::remove).await?;
+        #[cfg(not(any(windows, target_os = "macos")))]
+        Ok(())
     }
 
     /// Whether the host can load ONNX Runtime, so the local model can run at all.
@@ -1065,5 +1097,64 @@ mod tests {
             ),
             "尾部空档对齐。"
         );
+    }
+}
+
+#[cfg(test)]
+mod embedding_tests {
+    use super::*;
+
+    #[test]
+    fn external_vectors_match_split_clauses_without_e5_prefix() {
+        let source = "Hello, goodbye.";
+        let blocks = [None, Some("你好。再见。".into())];
+        let inputs = SentenceAlignmentNative::embedding_inputs(source.into(), blocks.to_vec());
+        assert_eq!(
+            inputs,
+            [
+                source,
+                "你好。",
+                "你好。 再见。",
+                "再见。",
+                "Hello",
+                "goodbye."
+            ]
+        );
+        let vectors = vec![
+            vec![3., 0., 4.],
+            vec![10., 0., 0.],
+            vec![0., 0., 1.],
+            vec![0., 1., 0.],
+            vec![1., 0., 0.],
+            vec![0., 2., 0.],
+        ];
+        assert!(
+            matching::external(source, &blocks, vectors.clone(), true)
+                .unwrap()
+                .is_empty()
+        );
+        let pairs = matching::external(source, &blocks, vectors, false).unwrap();
+        assert_eq!(
+            pairs,
+            [SentenceAlignmentPair {
+                source_start: 0,
+                source_end: 15,
+                target_block_index: 1,
+                target_start: 0,
+                target_end: 6
+            }]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_external_vectors() {
+        for vectors in [
+            vec![],
+            vec![vec![1.], vec![0.]],
+            vec![vec![1.], vec![1., 2.]],
+            vec![vec![1.], vec![f32::NAN]],
+        ] {
+            assert!(matching::external("Hi.", &[Some("你好。".into())], vectors, false).is_err());
+        }
     }
 }

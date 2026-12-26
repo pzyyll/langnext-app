@@ -24,6 +24,7 @@ import {
   resolveEffectiveApi,
   resolveEffectiveCapabilities,
 } from "./model-helpers";
+import { ModelTypeField } from "./model-type-field";
 import {
   createBuiltInThinkingLevelRows,
   restoreThinkingLevelRows,
@@ -36,6 +37,7 @@ import type { CapabilityFlags, ModelFacts, ProviderModel } from "../../modules/a
 
 export interface EditModelSubmission {
   id: string;
+  modelType?: ProviderModel["modelType"];
   displayNameOverride: string | null;
   apiOverride: Api | null;
   capabilities: CapabilityFlags;
@@ -83,6 +85,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
   const capVideo = signal(false);
   const contextLimit = signal("");
   const maxTokens = signal("");
+  const modelType = signal<ProviderModel["modelType"]>(undefined);
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
   const thinkingCustomized = signal(false);
@@ -153,6 +156,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
     if (props.open && model) {
       untracked(() => {
         const caps = resolveEffectiveCapabilities(model);
+        modelType.set(model.modelType);
         displayNameOverride.set(model.displayNameOverride ?? "");
         apiOverride.set(model.apiOverride ?? MODEL_DEFAULT_API_VALUE);
         capText.set(caps.text);
@@ -249,6 +253,7 @@ export function EditModelDialog(props: EditModelDialogProps) {
     try {
       await props.onSubmit({
         id: model.id,
+        modelType: modelType(),
         displayNameOverride: displayNameOverride().trim() || null,
         apiOverride: apiOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiOverride() as Api),
         capabilities: {
@@ -330,6 +335,12 @@ export function EditModelDialog(props: EditModelDialogProps) {
               />
             </FormField>
 
+            <ModelTypeField
+              testID="edit-model-type-select"
+              modelKey={model().modelKey}
+              value={modelType()}
+              onChange={(value) => modelType.set(value)}
+            />
             <FormField label={t("models.column.apiType")}>
               <Select
                 testID="edit-model-api-select"

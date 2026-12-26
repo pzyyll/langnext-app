@@ -201,6 +201,7 @@ function storageForConfiguration(raw: Record<string, unknown>): Record<string, s
     return {
       id: item.id as string,
       providerId: item.providerId as string,
+      modelType: item.modelType as ProviderModel["modelType"],
       modelKey: item.modelKey as string,
       origin: item.origin as ProviderModel["origin"],
       syncStatus: "active",

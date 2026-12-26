@@ -355,7 +355,18 @@ settings:
     captureTitle: Selection and copy
   quickTranslate:
     sentenceAlignment: Sentence alignment
-    alignmentHelp: Enabling sentence alignment requires an offline download.
+    alignmentHelp: Match sentences in the source and translation.
+    alignmentSource: Alignment model
+    builtIn: Built-in · Multilingual E5 Small
+    unavailableChoice: Model unavailable
+    alignmentPaused: The model is unavailable or has changed. Select a model to resume alignment.
+    consentTitle: Allow this embedding model?
+    consentDescription: "When alignment is on, Langnext sends the source and translation to %{endpoint} for %{name}. The provider may retain the text and charge for requests."
+    allow: Allow
+    removeModel: Remove
+    removeTitle: Remove the built-in model?
+    removeDescription: If you use the built-in model, alignment will turn off until you download and enable it again. Channel models are not affected.
+    removeFailed: Could not remove the built-in model. Try again.
     semanticModel: Semantic model
     alignmentModelName: Multilingual E5 Small
     alignmentModelSize: "%{mb} MB"
@@ -370,7 +381,7 @@ settings:
     alignmentPendingEnable: Turns on after download
     alignmentPrepareFailed: Could not load the alignment model.
     alignmentSaveError: Could not save sentence alignment. Try again.
-    localOnly: Sentence alignment needs Windows or macOS.
+    localOnly: The built-in model is unavailable on this device.
   theme:
     title: Theme
   appearance:
@@ -1044,7 +1055,7 @@ models:
     clear: Clear model search
     reset: Clear filters
   filter:
-    label: Filter models by status
+    label: Filter models by status or type
     all: All
     enabled: Enabled
     disabled: Disabled
@@ -1065,6 +1076,9 @@ models:
     context: "%{value} ctx"
     max: "%{value} out"
   model:
+    type: Model type
+    generation: Generation
+    embedding: Embedding
     add: Add Model
     added: Added model %{key}
     id: Model ID
@@ -1408,6 +1422,7 @@ presets:
     description: 'Delete preset "%{name}"? This cannot be undone.'
     error: "Could not delete preset (%{detail})."
 quickTranslate:
+  alignmentError: Sentence alignment failed. Check the embedding model in Settings.
   title: Quick Translate
   pin: Pin window
   unpin: Unpin window

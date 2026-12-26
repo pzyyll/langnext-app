@@ -22,6 +22,8 @@ import { toast } from "../../components/ui/toast";
 import { buildTooltip } from "../../components/ui/tooltip";
 import {
   formatModelApiTypeDisplay,
+  isEmbeddingModel,
+  modelTypeItems,
   formatSyncTimestamp,
   formatTokenCount,
   resolveEffectiveCapabilities,
@@ -35,6 +37,7 @@ const filterItems = (): SelectItem[] => [
   { value: "all", title: t("models.filter.all") },
   { value: "enabled", title: t("models.filter.enabled") },
   { value: "disabled", title: t("models.filter.disabled") },
+  ...modelTypeItems(),
 ];
 
 const CAPABILITY_ITEMS: ReadonlyArray<{
@@ -114,6 +117,8 @@ export function ModelsTable(props: ModelsTableProps) {
     const filter = props.enabledFilter;
     return props.models
       .filter((model) => {
+        if (filter === "embedding" && !isEmbeddingModel(model)) return false;
+        if (filter === "generation" && isEmbeddingModel(model)) return false;
         if (filter === "enabled" && !model.enabled) return false;
         if (filter === "disabled" && model.enabled) return false;
         if (!query) return true;
@@ -435,7 +440,12 @@ export function ModelsTable(props: ModelsTableProps) {
                       </If>
 
                       <TableCell class="w-24 shrink-0">
-                        <CapabilityIcons capabilities={caps()} />
+                        <If
+                          when={isEmbeddingModel(model())}
+                          else={<CapabilityIcons capabilities={caps()} />}
+                        >
+                          <Badge label={t("models.model.embedding")} tone="neutral" />
+                        </If>
                       </TableCell>
 
                       <TableCell class="w-20 shrink-0 flex-row items-center justify-end gap-1.5">

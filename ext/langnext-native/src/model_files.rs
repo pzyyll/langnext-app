@@ -25,7 +25,7 @@ pub struct ModelAssetSpec {
     pub url: &'static str,
 }
 
-fn partial_path(directory: &Path, asset: &ModelAssetSpec) -> PathBuf {
+pub(crate) fn partial_path(directory: &Path, asset: &ModelAssetSpec) -> PathBuf {
     directory.join(format!("{}.part", asset.file))
 }
 

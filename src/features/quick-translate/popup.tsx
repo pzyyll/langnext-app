@@ -51,6 +51,8 @@ import { isDictionaryConfigured } from "../dictionary/lookup";
 import { dictionaryChannels } from "../dictionary/store";
 import { presetChannelMark } from "../presets/model-choices";
 import type { TranslationPreset } from "../presets/types";
+import type { EmbeddingChoice } from "../models/embeddings";
+import { alignSentences } from "./sentence-alignment";
 import { canUseLocalAlignment } from "./alignment-model";
 import { AlignedTranslation, type SentenceSegment } from "./aligned-translation";
 import {
@@ -108,6 +110,7 @@ export interface QuickTranslatePopupProps {
   windowVisible?: Accessor<boolean>;
   /** Increments when the outer scroll container moves. */
   scrollRevision?: Accessor<number>;
+  sentenceAlignmentChoice?: Accessor<EmbeddingChoice | null>;
   sentenceAlignmentEnabled?: Accessor<boolean>;
   /** True after the user has installed the offline model. */
   semanticModelReady?: Accessor<boolean>;
@@ -335,6 +338,7 @@ type AlignmentPreviewOrigin = "pointer" | "keyboard" | "accessibility";
 type KeyboardPreviewOrigin = Exclude<AlignmentPreviewOrigin, "pointer">;
 
 interface CardAlignmentInput {
+  modelKey: string;
   cardId: string;
   resultId: number;
   target: AlignmentTarget;
@@ -352,6 +356,7 @@ interface CardAlignmentEntry extends CardAlignmentInput {
 }
 
 interface SemanticPairEntry extends CardAlignmentInput {
+  controller: AbortController;
   pairs?: SentenceAlignmentPair[] | null;
 }
 
@@ -497,6 +502,7 @@ interface PresetCardRowProps {
   reorder: CardReorderControls;
   markdownEnabled: boolean;
   sentenceAlignment: (target: AlignmentTarget) => CardSentenceAlignment | null;
+  alignmentFailed: Accessor<boolean>;
   resultComparison: Accessor<ResultComparison | null>;
   presets: Accessor<readonly TranslationPreset[]>;
   presetItems: Accessor<SelectItem[]>;
@@ -1070,6 +1076,17 @@ function PresetCardRow(props: PresetCardRowProps) {
                 />
               </View>
             </View>
+            <If when={props.alignmentFailed()}>
+              <View class="px-4 pb-2.5">
+                <Text
+                  testID="quick-translate-alignment-error"
+                  role="alert"
+                  class="text-xs text-destructive-ink"
+                >
+                  {t("quickTranslate.alignmentError")}
+                </Text>
+              </View>
+            </If>
             <If when={props.speakError() !== null}>
               <View class="px-4 pb-2.5">
                 <Text
@@ -1218,6 +1235,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   cleanup(() => {
     popoverTrace.record("popup-cleanup");
     popupAlive = false;
+    for (const entry of semanticPairs.values()) entry.controller.abort();
     cancelPendingClear();
     popoverMeasureToken += 1;
     props.session.notifyOverlayOpenChange("sentence-popover", false);
@@ -1240,8 +1258,12 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     (props.sentenceAlignmentEnabled?.() ?? true) && (props.semanticModelReady?.() ?? false);
   const alignmentEnabled = () =>
     requiresSemanticModel ? semanticEnabled() : (props.sentenceAlignmentEnabled?.() ?? true);
+  const modelKey = () => {
+    const choice = props.sentenceAlignmentChoice?.();
+    return choice ? JSON.stringify([choice.id, choice.name, choice.endpoint]) : "builtin";
+  };
   const alignmentKey = (input: CardAlignmentInput) =>
-    `${input.cardId}:${input.resultId}:${input.target}:${input.renderMode}`;
+    `${input.modelKey}:${input.cardId}:${input.resultId}:${input.target}:${input.renderMode}`;
 
   const alignmentText = (card: CardViewItem, target: AlignmentTarget): string | null => {
     if (card.result.status !== "success") return null;
@@ -1255,6 +1277,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   ) => (target === "result" ? result.sourceText : result.text);
 
   const isAlignmentForCard = (entry: CardAlignmentInput, card: CardViewItem | undefined) =>
+    entry.modelKey === modelKey() &&
     card?.result.status === "success" &&
     card.result.resultId === entry.resultId &&
     alignmentSource(card.result, entry.target) === entry.sourceText &&
@@ -1264,7 +1287,15 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   const retainAlignmentEntries = (cards: readonly CardViewItem[]) => {
     const byId = new Map(cards.map((card) => [card.id, card]));
     for (const [key, entry] of semanticPairs) {
-      if (!isAlignmentForCard(entry, byId.get(entry.cardId))) semanticPairs.delete(key);
+      const card = byId.get(entry.cardId);
+      if (
+        !isAlignmentForCard(entry, card) ||
+        (entry.pairs === undefined &&
+          (!card || !isCardEligibleForAlignment(card) || entry.renderMode !== currentRenderMode()))
+      ) {
+        semanticPairs.delete(key);
+        entry.controller.abort();
+      }
     }
     for (const [key, entry] of alignmentCache) {
       if (!isAlignmentForCard(entry, byId.get(entry.cardId))) alignmentCache.delete(key);
@@ -1276,7 +1307,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   ): card is CardViewItem & {
     result: Extract<CardResultState, { status: "success" }>;
   } => {
-    if (!canUseLocalAlignment(platform.os) || !alignmentEnabled()) return false;
+    if (!alignmentEnabled() || (!useRichEditor && !props.sentenceAlignmentChoice?.())) return false;
     if (showingHistory() || isComposing() || !isPreviewWindowVisible()) {
       return false;
     }
@@ -1305,6 +1336,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     return {
       cardId: card.id,
       resultId: card.result.resultId,
+      modelKey: modelKey(),
       target,
       renderMode,
       sourceText: alignmentSource(card.result, target),
@@ -1319,22 +1351,29 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
 
   effect(() => {
     if (!alignmentEnabled()) {
+      for (const entry of semanticPairs.values()) entry.controller.abort();
       semanticPairs.clear();
       alignmentCache.clear();
       return;
     }
+    const cards = props.session.cards();
+    retainAlignmentEntries(cards);
     if (!semanticEnabled()) return;
+    const choice = props.sentenceAlignmentChoice?.() ?? null;
     const mode = currentRenderMode();
-    for (const card of props.session.cards()) {
+    for (const card of cards) {
       for (const target of ALIGNMENT_TARGETS) {
         const input = cardAlignmentInput(card, target, mode);
         if (!input) continue;
         const key = alignmentKey(input);
         const cached = semanticPairs.get(key);
         if (cached?.sourceText === input.sourceText && cached.text === input.text) continue;
-        const entry: SemanticPairEntry = input;
+        const entry: SemanticPairEntry = { ...input, controller: new AbortController() };
         semanticPairs.set(key, entry);
-        trimCache(semanticPairs, MAX_SEMANTIC_PAIR_ENTRIES);
+        if (semanticPairs.size > MAX_SEMANTIC_PAIR_ENTRIES) {
+          semanticPairs.values().next().value?.controller.abort();
+          trimCache(semanticPairs, MAX_SEMANTIC_PAIR_ENTRIES);
+        }
         const isCurrent = () => popupAlive && semanticPairs.get(key) === entry;
         semanticWork = semanticWork.then(async () => {
           if (!isCurrent()) return;
@@ -1345,7 +1384,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                 ? (prepareMarkdownAlignment(entry.text)?.targetBlocks ?? [])
                 : [entry.text];
             const source = markdownComparisonSource(entry)?.text ?? entry.sourceText;
-            pairs = await SentenceAlignmentNative.alignSemantic(source, blocks);
+            pairs = await alignSentences(choice, source, blocks, entry.controller.signal);
           } catch {
             pairs = null;
           }
@@ -1356,6 +1395,15 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       }
     }
   });
+
+  const alignmentFailed = (card: CardViewItem) => {
+    semanticRevision();
+    if (!props.sentenceAlignmentChoice?.()) return false;
+    return ALIGNMENT_TARGETS.some((target) => {
+      const input = cardAlignmentInput(card, target, currentRenderMode());
+      return input && semanticPairs.get(alignmentKey(input))?.pairs === null;
+    });
+  };
 
   const resolveCardAlignment = (
     card: CardViewItem,
@@ -1472,12 +1520,12 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   };
 
   let lastScrollRevision = props.scrollRevision?.() ?? 0;
-  let lastSemanticState = semanticEnabled();
+  const semanticModel = () => (semanticEnabled() ? modelKey() : null);
+  let lastSemanticState = semanticModel();
   let lastSourceCollapsed = isSourceCollapsed();
   effect(() => {
     popoverTrace.record("alignment-validation");
     const cards = props.session.cards();
-    retainAlignmentEntries(cards);
 
     const scrollRev = props.scrollRevision?.() ?? 0;
     const scrolled = scrollRev !== lastScrollRevision;
@@ -1487,7 +1535,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     const sourceCollapsedChanged = collapsed !== lastSourceCollapsed;
     lastSourceCollapsed = collapsed;
     const visible = isPreviewWindowVisible();
-    const semanticState = semanticEnabled();
+    const semanticState = semanticModel();
     const alignmentChanged = semanticState !== lastSemanticState;
     lastSemanticState = semanticState;
     if (alignmentChanged || !alignmentEnabled()) {
@@ -2479,6 +2527,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     }}
                     markdownEnabled={props.markdownEnabled ?? false}
                     sentenceAlignment={(target) => buildCardSentenceAlignment(card(), target)}
+                    alignmentFailed={() => alignmentFailed(card())}
                     resultComparison={() => buildResultComparison(card())}
                     presets={props.session.enabledPresets}
                     presetItems={props.session.presetItems}

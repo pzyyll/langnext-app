@@ -63,6 +63,24 @@ export function resolveEffectiveApi(
   return model.apiOverride ?? channelDefaultApi;
 }
 
+export function inferModelType(key: string): NonNullable<ProviderModel["modelType"]> {
+  return /(?:^|[^a-z0-9])(?:embed(?:ding)?s?|bge|e5|gte)(?:$|[^a-z0-9])/i.test(key) &&
+    !/rerank/i.test(key)
+    ? "embedding"
+    : "generation";
+}
+
+export function isEmbeddingModel(model: ProviderModel): boolean {
+  return (model.modelType ?? inferModelType(model.modelKey)) === "embedding";
+}
+
+export function modelTypeItems() {
+  return [
+    { value: "generation", title: t("models.model.generation") },
+    { value: "embedding", title: t("models.model.embedding") },
+  ];
+}
+
 export type ModelPurpose = "text" | "image";
 
 /**
@@ -74,6 +92,7 @@ export function isEffectiveApiSupported(
   model: ProviderModel,
   purpose: ModelPurpose = "text",
 ): boolean {
+  if (isEmbeddingModel(model)) return false;
   try {
     const provider = aiRegistry.getProvider(channel.presetId);
     const effectiveApi = resolveEffectiveApi(model, channel.defaultApi);

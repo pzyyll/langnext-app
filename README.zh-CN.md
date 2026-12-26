@@ -17,7 +17,7 @@ Langnext 是一款围绕独立悬浮「快速翻译」窗口构建的桌面端�
 
 - **独立悬浮窗。** 即使主窗口隐藏，也可在 Windows 通过 `Alt+Shift+D`、在 macOS 通过 `⇧⌘D` 或从系统托盘随时呼出「快速翻译」。
 - **跨平台多模式取词。** 在 Windows 与 macOS 上均支持划词快捷键（Windows 默认 `Alt+D`，基于 UI Automation；macOS 默认 `⇧⌘T`，基于辅助功能 API，均支持可选的模拟复制回退）、拖选文本后显示悬浮翻译按钮，以及双击复制快速翻译（Windows 为双击 `Ctrl+C`，macOS 为双击 `⌘C`）。
-- **辅读与核对。** 在 Windows 与 macOS 上均提供本地离线译文对照（Multilingual E5 Small），高亮对应原句与译句，并支持 Markdown/纯文本切换与译文回译。
+- **辅读与核对。** 在 Windows 与 macOS 上高亮对应原句与译句。默认使用离线模型 Multilingual E5 Small，也可选择兼容 OpenAI 接口的渠道嵌入模型。确认后，Langnext 会将参与对照的原文和译文发送至所选渠道，可能产生费用。支持 Markdown/纯文本切换与译文回译。
 
 ### OCR 截图与图片翻译
 

@@ -85,6 +85,7 @@ export function reconstructModelRecords(
     return {
       id: model.id,
       providerId: model.providerId,
+      modelType: model.modelType,
       modelKey: model.modelKey,
       origin: model.origin,
       syncStatus: unchanged ? existing.syncStatus : "active",
