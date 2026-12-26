@@ -2418,7 +2418,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       <If when={!showingHistory() && props.session.cards().length > 0}>
         <View testID="quick-translate-stream" class="border-t border-border/70 bg-surface-subtle">
           <Each of={props.session.cards()} key={(card) => card.id}>
-            {(card) => {
+            {(card, index) => {
               const cardId = () => card().id;
               cleanup(() => {
                 cardReorder.forget(cardId());
@@ -2426,12 +2426,14 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
               });
               return (
                 <View
+                  testID={`quick-translate-card-frame-${cardId()}`}
                   onLayout={({ bounds }) => {
                     cardReorder.setSlot(cardId(), bounds.origin.y, bounds.size.height);
                   }}
                   style={{ translate: [0, cardReorder.offset(cardId())] }}
                   class="border-b border-border/70 bg-surface-subtle"
                   classList={{
+                    "border-b-0": index() === props.session.cards().length - 1,
                     "z-10 cursor-grabbing bg-card! border-primary":
                       cardReorder.dragging() === cardId(),
                   }}

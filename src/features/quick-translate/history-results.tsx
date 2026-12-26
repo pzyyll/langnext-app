@@ -22,6 +22,7 @@ function HistoryResultCard(props: {
   markdownEnabled: boolean;
   onSelectionChange?: (event: TextSelectionEventPayload, result: HistoryResult) => void;
   selectionMenu?: QuickTranslateSelectionMenu;
+  last?: boolean;
 }) {
   const copyStatus = signal<"idle" | "copied" | "failed">("idle");
   const copyLabel = () =>
@@ -38,6 +39,7 @@ function HistoryResultCard(props: {
   return (
     <View
       class="gap-2 border-b border-border/70 bg-surface-subtle px-4 py-3"
+      classList={{ "border-b-0": props.last }}
       testID="quick-translate-history-result"
     >
       <View class="flex-row items-center justify-between gap-2">
@@ -97,9 +99,10 @@ export function QuickTranslateHistoryResults(props: {
         of={props.snapshot?.results ?? []}
         key={(result) => `${props.snapshot?.id}:${result.position}`}
       >
-        {(result) => (
+        {(result, index) => (
           <HistoryResultCard
             result={result()}
+            last={index() === (props.snapshot?.results?.length ?? 0) - 1}
             markdownEnabled={props.markdownEnabled}
             onSelectionChange={props.onSelectionChange}
             selectionMenu={props.selectionMenu}

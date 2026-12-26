@@ -988,6 +988,13 @@ test("preset cards: toggles collapse from the card header and keeps drag separat
 
   await app.waitFor("id:quick-translate-card-card-2");
 
+  // Only one divider separates the last card from the footer.
+  const bottomBorder = (cardId: string) =>
+    app.viewStyle(`id:quick-translate-card-frame-${cardId}`)?.borderWidths?.[2] ?? 0;
+  expect(bottomBorder("card-1")).toBe(1);
+  expect(bottomBorder("card-2")).toBe(0);
+  expect(app.viewStyle("id:quick-translate-footer")?.borderWidths?.[0]).toBe(1);
+
   // The empty part of the header toggles the card.
   await app.press("id:quick-translate-card-header-card-1");
   await app.waitFor("id:quick-translate-card-card-1 >> label:Expand card");
@@ -997,6 +1004,8 @@ test("preset cards: toggles collapse from the card header and keeps drag separat
   // A drag on the header reorders without collapsing either card.
   await app.drag("id:quick-translate-card-header-card-2", { x: 0, y: -80 });
   await app.waitUntil(() => savedCardIds(app.storage())[0] === "card-2");
+  await app.waitUntil(() => bottomBorder("card-1") === 0);
+  expect(bottomBorder("card-2")).toBe(1);
   expect(app.shows("id:quick-translate-card-card-1 >> label:Collapse card")).toBe(true);
   expect(app.shows("id:quick-translate-card-card-2 >> label:Collapse card")).toBe(true);
 

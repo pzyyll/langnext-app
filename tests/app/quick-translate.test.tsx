@@ -220,6 +220,11 @@ test("quick history: group multi-card translations and restore with no request o
   await app.keyboard.press("enter");
   await app.waitUntil(() => !app.shows(entry));
   await app.waitFor("id:quick-translate-history-results");
+  const historyCardStyle = (index: number) =>
+    app.viewStyle(`id:quick-translate-history-result >> nth=${index}`);
+  expect(historyCardStyle(0)?.borderWidths?.[2]).toBe(1);
+  expect(historyCardStyle(1)?.borderWidths?.[2] ?? 0).toBe(0);
+  expect(app.viewStyle("id:quick-translate-footer")?.borderWidths?.[0]).toBe(1);
   expect(hasQuickSource(app, original)).toBe(true);
   expect(app.texts().some((text) => text.includes("Draft not sent yet"))).toBe(false);
   expect(app.texts().filter((text) => text === "Saved translation")).toHaveLength(2);
