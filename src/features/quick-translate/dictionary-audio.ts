@@ -26,7 +26,7 @@ export interface DictionaryAudioHooks {
 
 export type DictionaryAudioClip = Pick<
   Awaited<ReturnType<typeof Sound.load>>,
-  "play" | "stop" | "dispose"
+  "play" | "stop" | "dispose" | "duration"
 >;
 
 export interface DictionaryAudioLoader {
@@ -40,7 +40,10 @@ export const nativeDictionaryAudioLoader: DictionaryAudioLoader = {
 export type DictionaryAudioOutcome = "played" | "stale" | "failed";
 
 export interface DictionaryAudio {
-  /** Replaces the current clip. A streamed recording reports success at its natural end. */
+  /**
+   * Replaces the current clip and resolves when it ends naturally. Stopping or
+   * replacing the clip first resolves the pending play as `stale`.
+   */
   play(bytes: Uint8Array, isCurrent: () => boolean): Promise<DictionaryAudioOutcome>;
   stop(): void;
   dispose(): void;
@@ -53,6 +56,7 @@ export function createDictionaryAudio(
 ): DictionaryAudio {
   let clip: DictionaryAudioClip | null = null;
   let recording: LocalAudioPlaybackHandle | null = null;
+  let settleClip: ((outcome: "played" | "stale") => void) | null = null;
   let token = 0;
 
   const release = (target: DictionaryAudioClip | null) => {
@@ -74,6 +78,9 @@ export function createDictionaryAudio(
     const current = clip;
     clip = null;
     release(current);
+    const settle = settleClip;
+    settleClip = null;
+    settle?.("stale");
     recording?.stop();
     recording = null;
   };
@@ -121,22 +128,53 @@ export function createDictionaryAudio(
       try {
         loaded.play();
         hooks?.onPlaying?.();
-        return "played";
       } catch (error) {
-        clip = null;
-        release(loaded);
+        if (clip === loaded) {
+          clip = null;
+          release(loaded);
+        }
         log.warn("sound play failed", {
           code: readErrorCode(error),
           message: error instanceof Error ? error.message : String(error),
         });
         return "failed";
       }
+      if (!active() || clip !== loaded) {
+        if (clip === loaded) {
+          clip = null;
+          release(loaded);
+        }
+        return "stale";
+      }
+      return await new Promise<DictionaryAudioOutcome>((resolve) => {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let settled = false;
+        const finish = (outcome: "played" | "stale") => {
+          if (settled) return;
+          settled = true;
+          if (timer !== null) clearTimeout(timer);
+          if (settleClip === finish) settleClip = null;
+          if (clip === loaded) {
+            clip = null;
+            release(loaded);
+          }
+          resolve(outcome);
+        };
+        settleClip = finish;
+        // `Sound` has no ended event; its duration is the only signal that playback is over.
+        timer = setTimeout(() => finish(active() ? "played" : "stale"), clipDurationMs(loaded));
+      });
     },
     stop,
     dispose() {
       stop();
     },
   };
+}
+
+function clipDurationMs(clip: DictionaryAudioClip): number {
+  const seconds = clip.duration;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
 }
 
 function readErrorCode(error: unknown): string | null {

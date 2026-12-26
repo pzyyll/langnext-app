@@ -9,13 +9,16 @@ interface FakeClip extends DictionaryAudioClip {
   events: string[];
 }
 
-function makeLoader(): { loader: DictionaryAudioLoader; clips: FakeClip[] } {
+function makeLoader(durationSeconds = 5): { loader: DictionaryAudioLoader; clips: FakeClip[] } {
   const clips: FakeClip[] = [];
   const loader: DictionaryAudioLoader = {
     load: async () => {
       const events: string[] = [];
       const clip: FakeClip = {
         events,
+        get duration() {
+          return durationSeconds;
+        },
         play: () => events.push("play"),
         stop: () => events.push("stop"),
         dispose: () => events.push("dispose"),
@@ -29,18 +32,66 @@ function makeLoader(): { loader: DictionaryAudioLoader; clips: FakeClip[] } {
 
 const BYTES = new Uint8Array([1, 2, 3]);
 
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
 test("dictionary audio: plays one clip and replaces the previous one", async () => {
   const { loader, clips } = makeLoader();
   const audio = createDictionaryAudio(loader);
-  expect(await audio.play(BYTES, () => true)).toBe("played");
+  const first = audio.play(BYTES, () => true);
+  await flushMicrotasks();
   expect(clips[0]!.events).toEqual(["play"]);
 
-  expect(await audio.play(BYTES, () => true)).toBe("played");
+  const second = audio.play(BYTES, () => true);
+  expect(await first).toBe("stale");
+  await flushMicrotasks();
   expect(clips[0]!.events).toEqual(["play", "stop", "dispose"]);
   expect(clips[1]!.events).toEqual(["play"]);
 
   audio.stop();
+  expect(await second).toBe("stale");
   expect(clips[1]!.events).toEqual(["play", "stop", "dispose"]);
+});
+
+test("dictionary audio: keeps a native clip current until its duration ends", async () => {
+  const { loader, clips } = makeLoader(0.03);
+  const events: string[] = [];
+  const audio = createDictionaryAudio(loader, { onPlaying: () => events.push("onPlaying") });
+  let outcome: string | null = null;
+  const pending = audio.play(BYTES, () => true).then((value) => {
+    outcome = value;
+    return value;
+  });
+  await flushMicrotasks();
+  expect(events).toEqual(["onPlaying"]);
+  expect(outcome).toBeNull();
+  expect(clips[0]!.events).toEqual(["play"]);
+
+  expect(await pending).toBe("played");
+  expect(clips[0]!.events).toEqual(["play", "stop", "dispose"]);
+});
+
+test("dictionary audio: stopping a native clip before its duration ends reports stale at once", async () => {
+  const { loader, clips } = makeLoader(0.2);
+  const audio = createDictionaryAudio(loader);
+  const pending = audio.play(BYTES, () => true);
+  await flushMicrotasks();
+  audio.stop();
+  expect(await pending).toBe("stale");
+  expect(clips[0]!.events).toEqual(["play", "stop", "dispose"]);
+});
+
+test("dictionary audio: a native clip no longer current at its duration end reports stale", async () => {
+  const { loader, clips } = makeLoader(0.03);
+  const audio = createDictionaryAudio(loader);
+  let current = true;
+  const pending = audio.play(BYTES, () => current);
+  await flushMicrotasks();
+  current = false;
+  expect(await pending).toBe("stale");
+  expect(clips[0]!.events).toEqual(["play", "stop", "dispose"]);
 });
 
 test("dictionary audio: a late load for an inactive document never plays", async () => {
@@ -67,6 +118,7 @@ test("dictionary audio: a failed load or play is reported, not thrown", async ()
       play: () => {
         throw new Error("device");
       },
+      duration: 0.1,
       stop: () => {},
       dispose: () => {},
     }),
