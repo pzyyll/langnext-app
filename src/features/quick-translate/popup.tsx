@@ -29,6 +29,7 @@ import { createVerticalReorder } from "../../components/vertical-reorder";
 import { Button, KeyboardButton } from "../../components/ui/button";
 import { LARGEST_FONT_STEP } from "../../components/ui/font-step";
 import { Icon } from "../../components/ui/icon";
+import { InlineNotice } from "../../components/ui/inline-notice";
 import { Kbd } from "../../components/ui/kbd";
 import { Menu, MenuItem } from "../../components/ui/menu";
 import { AnchoredPopover } from "../../components/ui/popover";
@@ -781,7 +782,7 @@ function PresetCardRow(props: PresetCardRowProps) {
         </If>
 
         <If when={hasOutput() || failed()}>
-          <View class={`min-w-0 gap-1.5 px-4 pt-1 ${streaming() ? "pb-3" : "pb-2"}`}>
+          <View class={`min-w-0 gap-2 px-4 pt-1 ${streaming() ? "pb-3" : "pb-2"}`}>
             <If when={hasOutput()}>
               <SentenceAlignedOutput
                 testID={failed() ? "quick-translate-partial-text" : "quick-translate-result-text"}
@@ -804,16 +805,13 @@ function PresetCardRow(props: PresetCardRowProps) {
               />
             </If>
             <If when={failed()}>
-              <Text
+              <InlineNotice
                 testID="quick-translate-error"
-                role="alert"
-                class="text-xs text-destructive-ink"
-              >
-                {(() => {
+                message={(() => {
                   const res = result();
                   return res.status === "error" ? res.message : "";
                 })()}
-              </Text>
+              />
             </If>
           </View>
         </If>
@@ -918,7 +916,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                     </Button>
                   </View>
                 </View>
-                <View class="min-w-0 gap-1">
+                <View class="min-w-0 gap-2">
                   <If when={backTranslation().status === "loading"}>
                     <Text
                       testID="quick-translate-back-translation-status"
@@ -956,25 +954,19 @@ function PresetCardRow(props: PresetCardRowProps) {
                     />
                   </If>
                   <If when={backTranslation().status === "error"}>
-                    <Text
+                    <InlineNotice
                       testID="quick-translate-back-translation-error"
-                      role="alert"
-                      class="text-xs text-destructive-ink"
-                    >
-                      {(() => {
+                      message={(() => {
                         const bt = backTranslation();
                         return bt.status === "error" ? bt.message : "";
                       })()}
-                    </Text>
+                    />
                   </If>
                   <If when={props.backTranslationSpeakError() !== null}>
-                    <Text
+                    <InlineNotice
                       testID="quick-translate-speak-back-translation-error"
-                      role="alert"
-                      class="text-xs text-destructive-ink"
-                    >
-                      {props.backTranslationSpeakError() ?? ""}
-                    </Text>
+                      message={props.backTranslationSpeakError() ?? ""}
+                    />
                   </If>
                   <If
                     when={(() => {
@@ -982,16 +974,13 @@ function PresetCardRow(props: PresetCardRowProps) {
                       return bt.status === "success" && bt.copyError !== null;
                     })()}
                   >
-                    <Text
+                    <InlineNotice
                       testID="quick-translate-copy-back-translation-error"
-                      role="alert"
-                      class="text-xs text-destructive-ink"
-                    >
-                      {(() => {
+                      message={(() => {
                         const bt = backTranslation();
                         return bt.status === "success" ? (bt.copyError ?? "") : "";
                       })()}
-                    </Text>
+                    />
                   </If>
                 </View>
               </View>
@@ -1076,46 +1065,53 @@ function PresetCardRow(props: PresetCardRowProps) {
                 />
               </View>
             </View>
-            <If when={props.alignmentFailed()}>
-              <View class="px-4 pb-2.5">
-                <Text
-                  testID="quick-translate-alignment-error"
-                  role="alert"
-                  class="text-xs text-destructive-ink"
-                >
-                  {t("quickTranslate.alignmentError")}
-                </Text>
+            <If
+              when={
+                props.alignmentFailed() ||
+                props.speakError() !== null ||
+                props.card().anki.status === "error" ||
+                props.card().copyError !== null
+              }
+            >
+              <View class="gap-2 px-4 pb-2.5">
+                <If when={props.alignmentFailed()}>
+                  <InlineNotice
+                    testID="quick-translate-alignment-error"
+                    message={t("quickTranslate.alignmentError")}
+                  />
+                </If>
+                <If when={props.speakError() !== null}>
+                  <InlineNotice
+                    testID="quick-translate-speak-result-error"
+                    message={props.speakError() ?? ""}
+                  />
+                </If>
+                <If when={props.card().anki.status === "error"}>
+                  <InlineNotice
+                    testID="quick-translate-anki-status"
+                    message={(() => {
+                      const anki = props.card().anki;
+                      return anki.status === "error" ? anki.message : "";
+                    })()}
+                  />
+                </If>
+                <If when={props.card().copyError !== null}>
+                  <InlineNotice
+                    testID="quick-translate-copy-error"
+                    message={props.card().copyError ?? ""}
+                  />
+                </If>
               </View>
             </If>
-            <If when={props.speakError() !== null}>
-              <View class="px-4 pb-2.5">
-                <Text
-                  testID="quick-translate-speak-result-error"
-                  role="alert"
-                  class="text-xs text-destructive-ink"
-                >
-                  {props.speakError() ?? ""}
-                </Text>
-              </View>
-            </If>
-            <If when={props.card().anki.status !== "idle"}>
+            <If
+              when={props.card().anki.status === "adding" || props.card().anki.status === "added"}
+            >
               <View class="px-4 pb-2.5">
                 <AnkiStatusText
                   testID="quick-translate-anki-status"
                   anki={props.card().anki}
                   destination={props.ankiDestination()}
                 />
-              </View>
-            </If>
-            <If when={props.card().copyError !== null}>
-              <View class="px-4 pb-2.5">
-                <Text
-                  testID="quick-translate-copy-error"
-                  role="alert"
-                  class="text-xs text-destructive-ink"
-                >
-                  {props.card().copyError ?? ""}
-                </Text>
               </View>
             </If>
           </View>

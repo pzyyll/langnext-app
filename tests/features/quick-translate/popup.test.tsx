@@ -407,6 +407,9 @@ test("quick popup: renders streamed text while translating and keeps partial tex
   expect(app.shows("id:quick-translate-partial-text")).toBe(true);
   expect(app.texts()).toContain("Bon");
   expect(app.shows("id:quick-translate-copy")).toBe(false);
+  await app.press("id:quick-translate-error-dismiss");
+  expect(app.shows("id:quick-translate-error")).toBe(false);
+  expect(app.shows("id:quick-translate-partial-text")).toBe(true);
 }, 120000);
 
 test("quick popup: a cancelled query ends without an error or a history write", async () => {
@@ -587,6 +590,8 @@ test("desktop: quick popup handles no enabled presets, preset load error with re
   await copyErr.waitFor("id:quick-translate-copy-error");
   expect(copyErr.texts()).toContain(t("quickTranslate.error.copyFailed"));
   expect(copyErr.texts()).toContain("Bonjour");
+  await copyErr.press("id:quick-translate-copy-error-dismiss");
+  expect(copyErr.shows("id:quick-translate-copy-error")).toBe(false);
 });
 
 test("quick popup: debounces 500ms opt-in auto-translate, preserves Shift+Enter newline, keeps preset change manual, and lets Enter bypass timer", async () => {
@@ -4682,6 +4687,8 @@ test("back-translation: copy hides button on loading/error, resets checkmark tim
   await copyErr.waitFor("id:quick-translate-copy-back-translation-error");
   expect(copyErr.texts()).toContain(t("quickTranslate.error.copyBackTranslationFailed"));
   expect(copyErr.shows("id:quick-translate-copy-error")).toBe(false);
+  await copyErr.press("id:quick-translate-copy-back-translation-error-dismiss");
+  expect(copyErr.shows("id:quick-translate-copy-back-translation-error")).toBe(false);
 
   // Closing clears lower copy error.
   await copyErr.press(
@@ -5001,6 +5008,8 @@ test("back-translation: speech handles Auto stored language, player replacement,
   expect(errApp.texts()).toContain(t("settings.tts.failure.azureAuth"));
   expect(errApp.shows("id:quick-translate-speak-result-error")).toBe(false);
   expect(errApp.shows("id:quick-translate-speak-source-error")).toBe(false);
+  await errApp.press("id:quick-translate-speak-back-translation-error-dismiss");
+  expect(errApp.shows("id:quick-translate-speak-back-translation-error")).toBe(false);
 
   await errApp.press("id:quick-translate-card-card-1 >> id:quick-translate-close-back-translation");
   await errApp.press("id:quick-translate-card-card-1 >> id:quick-translate-back-translate");

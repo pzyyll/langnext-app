@@ -866,6 +866,9 @@ for (const scenario of ["reuses pairs", "keeps translation on failure", "cancels
     } else {
       await app.waitFor("id:quick-translate-alignment-error");
       expect(app.shows(target)).toBe(true);
+      expect(app.texts()).toContain(t("quickTranslate.alignmentError"));
+      await app.press("id:quick-translate-alignment-error-dismiss");
+      expect(app.shows("id:quick-translate-alignment-error")).toBe(false);
     }
     expect(requests()).toHaveLength(cancel ? 2 : 1);
     expect(localCalls).toBe(0);
