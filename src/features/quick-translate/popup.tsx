@@ -1859,9 +1859,14 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     const input = sourceInputRef();
     if (!focusSourceAfterExpand() || isSourceCollapsed() || input === null) return;
     untracked(() => focusSourceAfterExpand.set(false));
-    input.focus();
     const end = sourceText().length;
-    input.setSelection(end, end);
+    // The preview button unmounts as it opens the editor. Its pointer release can finish
+    // after the new view mounts, so hand the keyboard back once that native work is done.
+    requestAnimationFrame(() => {
+      if (!popupAlive || isSourceCollapsed() || sourceInputRef() !== input) return;
+      input.focus();
+      input.setSelection(end, end);
+    });
   });
 
   const speech =
