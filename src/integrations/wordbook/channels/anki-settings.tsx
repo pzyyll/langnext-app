@@ -184,7 +184,6 @@ export function AnkiSettings(props: ChannelSettingsProps<AnkiDestinationConfig>)
         </View>
         <FormField
           label={t("settings.wordbook.key")}
-          hint={t("settings.wordbook.keyHelp")}
           labelAction={
             <If when={props.savedCredential}>
               <If

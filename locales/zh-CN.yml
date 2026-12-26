@@ -814,13 +814,12 @@ settings:
   wordbook:
     provider: Anki
     enableDestination: "启用 %{destination}"
-    prerequisite: 请先启动 Anki Desktop 并启用 AnkiConnect，再测试连接。
+    prerequisite: 请先启动 Anki Desktop 并启用 AnkiConnect，再连接。
     key: API 密钥
     keyPlaceholder: 可选
-    keyHelp: 保存的密钥只留在这台电脑上，且不会加密。
-    testConnection: 测试连接
-    checking: 测试中…
-    retest: 重新测试
+    testConnection: 连接
+    checking: 连接中…
+    retest: 重新连接
     connection: 连接
     destination: 写入目标
     connected: 已连接 · 127.0.0.1:8765
@@ -828,8 +827,8 @@ settings:
     undo: 撤销
     sourceFieldMeta: 首字段
     sourceFieldTip: Anki 使用笔记类型的第一个字段作为来源与查重依据
-    idleHint: 点击上方「测试连接」可读取最新列表并修改目标。
-    emptyTargetText: 测试连接后，可在此选择用户配置下的牌组、笔记类型与字段映射。
+    idleHint: 点击上方「连接」可读取最新列表并修改目标。
+    emptyTargetText: 连接后，可在此选择用户配置下的牌组、笔记类型与字段映射。
     profile: 用户配置
     deck: 牌组
     noteType: 笔记类型
@@ -852,10 +851,10 @@ settings:
       unauthorized: 请检查 API 密钥。
       forbidden: 请检查 API 密钥和 AnkiConnect 的访问权限。
       unavailable: 请确认已安装并更新 AnkiConnect。
-      noCollection: 请打开一个 Anki 用户配置，然后重新测试连接。
-      staleSession: 请重新测试连接。
-      malformed: Anki 返回了无法识别的结果，请重新测试连接。
-      timeout: Anki 没有响应，请重新测试连接。
+      noCollection: 请打开一个 Anki 用户配置，然后重新连接。
+      staleSession: 请重新连接。
+      malformed: Anki 返回了无法识别的结果，请重新连接。
+      timeout: Anki 没有响应，请重新连接。
     error:
       storageReadFailed: 无法读取已保存的生词本设置。
       storageMalformed: 已保存的生词本设置无法解析。
@@ -1483,7 +1482,7 @@ quickTranslate:
     forbidden: 请检查 API 密钥和 AnkiConnect 的访问权限。
     unavailable: 请确认已安装并更新 AnkiConnect。
     noCollection: 请打开已配置的 Anki 用户配置，然后重试。
-    staleSession: 请打开生词本并重新测试连接。
+    staleSession: 请打开生词本并重新连接。
     malformed: Anki 返回了无法识别的结果，请重试。
     timeout: Anki 没有响应，请重试。
     profileMismatch: 请打开已配置的 Anki 用户配置，然后重试。

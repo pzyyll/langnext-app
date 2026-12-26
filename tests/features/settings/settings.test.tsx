@@ -4671,6 +4671,8 @@ test("wordbook page: idle summary lays out saved fields and the connected editor
   expect(app.requests()).toEqual([]);
   expect(app.shows("id:settings-wordbook-saved")).toBe(true);
   expect(app.shows("id:settings-wordbook-deck")).toBe(false);
+  expect(app.texts("id:settings-wordbook-check")).toEqual(["Connect"]);
+  expect(app.texts()).not.toContain("A saved key stays on this computer and is not encrypted.");
   const summaryText = app.texts("id:settings-wordbook-saved").join(" ");
   for (const text of [
     "Deck",
@@ -4684,12 +4686,11 @@ test("wordbook page: idle summary lays out saved fields and the connected editor
   ]) {
     expect(summaryText).toContain(text);
   }
-  expect(app.texts()).toContain(
-    "Run Test connection above to load fresh options and edit the target.",
-  );
+  expect(app.texts()).toContain("Select Connect above to load fresh options and edit the target.");
 
   await app.press("id:settings-wordbook-check");
   await app.waitFor("text:User 1");
+  expect(app.texts("id:settings-wordbook-check")).toEqual(["Reconnect"]);
   expect(app.shows("id:settings-wordbook-saved")).toBe(false);
   expect(app.shows("id:settings-wordbook-deck")).toBe(true);
   expect(app.shows("id:settings-wordbook-note-type")).toBe(true);
@@ -4713,7 +4714,7 @@ test("wordbook page: idle summary lays out saved fields and the connected editor
   }
   expect(app.texts()).toContain("Connected · 127.0.0.1:8765");
   expect(app.texts()).not.toContain(
-    "Run Test connection above to load fresh options and edit the target.",
+    "Select Connect above to load fresh options and edit the target.",
   );
 
   // A draft edit raises the quiet unsaved footer; Discard returns the saved target.
@@ -4726,6 +4727,20 @@ test("wordbook page: idle summary lays out saved fields and the connected editor
   await app.waitUntil(() => !app.shows("id:settings-wordbook-discard-changes"));
   await app.waitFor("id:settings-wordbook-translation >> text:背面");
   expect(app.texts()).not.toContain("Unsaved changes");
+});
+
+test("wordbook page: Chinese connection copy drops the test wording and key hint", async () => {
+  const zh = await open(APP_ENTRY, {
+    ...viewport,
+    storage: { "settings.language": "zh-CN", "settings.wordbook.anki.v1": savedAnkiTarget() },
+  });
+  await zh.press("id:nav-integrations");
+  await zh.press("id:integrations-nav-wordbook");
+  await zh.waitFor("id:settings-wordbook-detail-card");
+  expect(zh.texts("id:settings-wordbook-check")).toEqual(["连接"]);
+  expect(zh.texts()).toContain("请先启动 Anki Desktop 并启用 AnkiConnect，再连接。");
+  expect(zh.texts()).toContain("点击上方「连接」可读取最新列表并修改目标。");
+  expect(zh.texts()).not.toContain("保存的密钥只留在这台电脑上，且不会加密。");
 });
 
 test("wordbook page: an incompatible note type error sits inside the note type field", async () => {
