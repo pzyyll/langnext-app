@@ -2,27 +2,23 @@
 
 ## [0.7.0](https://github.com/pzyyll/langnext-app/compare/v0.6.1...v0.7.0) (2026-12-26)
 
+### Improvements
 
-### Features
-
-* **configuration:** apply replacements immediately and reload stores live ([31a0c35](https://github.com/pzyyll/langnext-app/commit/31a0c35c21e27d70c95560d3165ffced559ef1b2))
-* **settings:** refine semantic model download UI ([675bb49](https://github.com/pzyyll/langnext-app/commit/675bb498bac1785feef69543789cd6e66f0f2ce5))
-* **sidebar:** slide active indicator bar between destinations ([40efba6](https://github.com/pzyyll/langnext-app/commit/40efba66110b77d2e8280b75b30dd9d7baa894ea))
-* **wordbook:** redesign Anki settings page ([91045a2](https://github.com/pzyyll/langnext-app/commit/91045a28dbcfb26eb8793804aad421f7a7594dbe))
-
+* **Immediate configuration apply:** Importing a configuration backup or applying a Google Drive sync replacement now takes effect immediately and reloads active settings and live translation sessions without restarting the app. The pending-replacement and undo steps in Backup settings have been removed, and backup summaries now show change counts. (31a0c35)
+* **Anki settings page:** The Wordbook Anki settings page has been redesigned with a status badge and enable toggle in the header, clearer Connection and Destination sections, simplified Connect/Reconnect actions, and an unsaved-changes indicator with a Discard action. (91045a2, da5ef7f)
+* **Sentence alignment settings:** The semantic model download UI now displays the model size in MB, a connecting state before transfer starts, downloaded/total MB progress, and clearer download failure guidance, and its sentence alignment tooltip now matches other settings tooltips. (675bb49, 6d0b96a)
+* **Dismissible capability notices:** Notices on capability pages are now grouped into one warning column and can be dismissed, with dismissed skipped-channel warnings remembered per capability and skipped count. (5644ee4)
+* **Local dictionary index status:** Local dictionary indexing and failure indicators now appear beside the discovered dictionary heading instead of below the list. (47a257f)
+* **Sidebar indicator motion:** The active destination bar in the sidebar now slides smoothly between items instead of jumping, respecting reduced-motion preferences. (40efba6)
 
 ### Bug Fixes
 
-* **backup:** prevent broken model refs and allow recovery import ([ef1c087](https://github.com/pzyyll/langnext-app/commit/ef1c08725335132a554d911e0fad8b421719c618))
-* **backup:** support exporting Dictionary API channel ([6c61200](https://github.com/pzyyll/langnext-app/commit/6c61200c778479c04ea0e242ae1df891cd832ebb))
-* **dictionary:** move local index status to preview heading ([47a257f](https://github.com/pzyyll/langnext-app/commit/47a257fd3b1f2bef943371a0c9451e7a6af1c709))
-* **quick-translate:** keep popup open when clicking protruding overlay items ([9311fb3](https://github.com/pzyyll/langnext-app/commit/9311fb30d82094d8fe8af20ad473338d004aad0c))
-* **quick-translate:** keep pronunciation playing until audio ends ([ddd42c5](https://github.com/pzyyll/langnext-app/commit/ddd42c5036deb3f730d72fc064bb6c2c10b08bef))
-* **quick-translate:** remove duplicate divider above footer ([8f38726](https://github.com/pzyyll/langnext-app/commit/8f38726920f26d759d34c927d57f7a5a4ca06131))
-* **reactivity:** stop writing signals from effects ([7bff695](https://github.com/pzyyll/langnext-app/commit/7bff695f80c7b9b811aa8cff7dc0626aa673bd3d))
-* **settings:** unify sentence alignment tooltip ([6d0b96a](https://github.com/pzyyll/langnext-app/commit/6d0b96aa86e5af8ad458e6e4751451182c455d62))
-* **sync:** allow rebuilding unreadable local sync ledgers ([a478945](https://github.com/pzyyll/langnext-app/commit/a47894554323509be3158cb7531887dfc3d899ab))
-* **ui:** unify capability notices as dismissible warnings ([5644ee4](https://github.com/pzyyll/langnext-app/commit/5644ee46965c71487a2f5242074fef4e00cd967a))
+* **Broken model references and backup recovery:** Deleting an AI provider or model now cleans up references in AI presets and capability channels and blocks deletions that would leave a preset empty. Importing a valid backup can now also recover from corrupted local settings while preserving local-only channels (clearing saved credentials if the backup excludes them), with specific error messages for backup issues. (ef1c087)
+* **Dictionary API backup and sync:** Exporting a configuration backup or capturing settings for sync no longer fails when a Dictionary API channel is configured. (6c61200)
+* **Corrupted local sync data recovery:** When local Google Drive sync data becomes corrupted and unreadable, Sync settings now lets you rebuild the local sync data and re-check Google Drive without deleting local settings or Drive files, and shows clearer retry guidance when credential storage is temporarily unavailable. (a478945, 429ef65)
+* **Quick Translate overlay clicks:** Clicking items in dropdowns, menus, or popovers that extend outside the Quick Translate popup window no longer closes the popup. (9311fb3)
+* **Quick Translate pronunciation playback:** Dictionary pronunciation playback in Quick Translate now stays active until the audio clip finishes playing instead of ending immediately, while still stopping cleanly when interrupted or replaced. (ddd42c5)
+* **Quick Translate footer divider:** Removed the duplicate divider line that appeared above the Quick Translate footer after the last translation card or history result. (8f38726)
 
 ## [0.6.1](https://github.com/pzyyll/langnext-app/compare/v0.6.0...v0.6.1) (2026-12-24)
 
