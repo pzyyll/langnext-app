@@ -1856,7 +1856,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     props.session.setSourceCollapsed(false);
   };
 
-  // The editor remounts on expand: focus it with the caret past the last character.
+  // Return focus to the editor with the caret past the last character.
   effect(() => {
     const input = sourceInputRef();
     if (!focusSourceAfterExpand() || isSourceCollapsed() || input === null) return;
@@ -2026,11 +2026,11 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     !hasToolbarStatus();
   const hasSourceToolbar = () => hasSourceText() || hasToolbarStatus();
 
-  const renderSourceActions = (extraClass = "") => (
+  const renderSourceActions = () => (
     <If when={hasSourceText()}>
       <View
         testID="quick-translate-source-actions"
-        class={`shrink-0 flex-row items-center gap-0.5 ${extraClass}`}
+        class={`shrink-0 flex-row items-center gap-0.5 ${isSourceCollapsed() ? "" : "pt-0.5"}`}
       >
         <Button
           testID="quick-translate-clear"
@@ -2206,119 +2206,10 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
   return (
     <View class="bg-surface-subtle">
       <View testID="quick-translate-source-section" class="bg-background px-4 pt-4 pb-3">
-        <If
-          when={isSourceCollapsed()}
-          else={
-            <View class="flex-row items-start justify-between gap-2">
-              <View class="relative min-w-0 flex-1">
-                <If when={editorAlive()} else={<View class="h-10 w-full" />}>
-                  <If
-                    when={useRichEditor}
-                    else={
-                      <Textarea
-                        testID="quick-translate-source"
-                        variant="frameless"
-                        class="w-full"
-                        autoFocus
-                        disabled={ocrRecognizing()}
-                        submitBehavior="submit"
-                        fontScale="stepped"
-                        initialFontStep={sourceFontStep()}
-                        onFontStep={(step) => {
-                          if (sourceFontStep() !== step) sourceFontStep.set(step);
-                        }}
-                        value={sourceText()}
-                        placeholder={ocrRecognizing() ? "" : t("quickTranslate.sourcePlaceholder")}
-                        accessibilityLabel={t("quickTranslate.sourceLabel")}
-                        inputClass="min-h-10"
-                        onPaste={(event) => {
-                          if (!props.onPasteImage || event.text.trim().length > 0) return;
-                          const image = event.files.find(
-                            (file) => file.type.startsWith("image/") && file.size > 0,
-                          );
-                          if (!image) return;
-                          void image.arrayBuffer().then((buffer) => {
-                            props.onPasteImage?.(new Uint8Array(buffer));
-                          });
-                        }}
-                        onChange={(nextText) => props.session.handleSourceChange(nextText)}
-                        onSubmit={() => {
-                          if (isComposing()) return;
-                          props.session.handleSourceSubmit();
-                        }}
-                        onCompositionChange={({ composing }) => isComposing.set(composing)}
-                        ref={(node) => {
-                          sourceInputRef.set(node);
-                          props.onAttachSourceInput?.(node);
-                        }}
-                      />
-                    }
-                  >
-                    <QuickTranslateSourceEditor
-                      testID="quick-translate-source"
-                      frameless
-                      class="w-full"
-                      inputClass="min-h-10"
-                      autoFocus={!props.onAttachSourceInput}
-                      editable={!ocrRecognizing()}
-                      initialFontStep={sourceFontStep()}
-                      onFontStepChange={(step) => {
-                        if (sourceFontStep() !== step) sourceFontStep.set(step);
-                      }}
-                      value={sourceText()}
-                      highlightRange={activeSourceHighlight()}
-                      placeholder={ocrRecognizing() ? "" : t("quickTranslate.sourcePlaceholder")}
-                      accessibilityLabel={t("quickTranslate.sourceLabel")}
-                      onPasteImage={props.onPasteImage}
-                      onChangeText={(nextText) => props.session.handleSourceChange(nextText)}
-                      onSubmitEditing={() => {
-                        if (isComposing()) return;
-                        props.session.handleSourceSubmit();
-                      }}
-                      onCompositionChange={(composing) => isComposing.set(composing)}
-                      escapeHandled={Boolean(props.windowEscapeHandled?.() || popupEscapeActive())}
-                      onSelectionChange={(rawSelection) => {
-                        if (rawSelection && !rawSelection.empty) {
-                          if (activeMatch() !== null) clearActiveMatch();
-                          closeSentencePopover("source-selection");
-                        }
-                      }}
-                      onTextSelectionChange={(sel) => {
-                        selection.handleSelection(
-                          "source",
-                          sel ? { text: sel.text, pageBounds: sel.pageBounds ?? undefined } : null,
-                          {
-                            fullText: sourceText(),
-                            start: sel?.start,
-                            end: sel?.end,
-                            sourceLanguage: props.session.sourceLanguage(),
-                          },
-                        );
-                      }}
-                      selectionMenu={selection.selectionMenu()}
-                      ref={(node) => {
-                        sourceInputRef.set(node);
-                        props.onAttachSourceInput?.(node);
-                      }}
-                    />
-                  </If>
-                </If>
-                <If when={showOcrEmptyPlaceholder()}>
-                  <View
-                    testID="quick-translate-ocr-placeholder"
-                    accessibilityElementsHidden={true}
-                    class="pointer-events-none absolute inset-0 justify-center gap-2.5 bg-background"
-                  >
-                    <Skeleton class="h-3.5 w-5/6" />
-                    <Skeleton class="h-3.5 w-3/5" delay={motion.skeletonStaggerMs} />
-                  </View>
-                </If>
-              </View>
-              {renderSourceActions("pt-0.5")}
-            </View>
-          }
+        <View
+          class={`flex-row justify-between gap-2 ${isSourceCollapsed() ? "items-center" : "items-start"}`}
         >
-          <View class="flex-row items-center justify-between gap-2">
+          <If when={isSourceCollapsed()}>
             <Button
               testID="quick-translate-source-preview"
               variant="ghost"
@@ -2336,9 +2227,116 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                 </If>
               </View>
             </Button>
-            {renderSourceActions()}
-          </View>
-        </If>
+          </If>
+          {/* Windows can lose RichEditor focus notifications when a preview replaces its input. */}
+          <If when={useRichEditor || !isSourceCollapsed()}>
+            <View class={isSourceCollapsed() ? "hidden" : "relative min-w-0 flex-1"}>
+              <If when={editorAlive()} else={<View class="h-10 w-full" />}>
+                <If
+                  when={useRichEditor}
+                  else={
+                    <Textarea
+                      testID="quick-translate-source"
+                      variant="frameless"
+                      class="w-full"
+                      autoFocus
+                      disabled={ocrRecognizing()}
+                      submitBehavior="submit"
+                      fontScale="stepped"
+                      initialFontStep={sourceFontStep()}
+                      onFontStep={(step) => {
+                        if (sourceFontStep() !== step) sourceFontStep.set(step);
+                      }}
+                      value={sourceText()}
+                      placeholder={ocrRecognizing() ? "" : t("quickTranslate.sourcePlaceholder")}
+                      accessibilityLabel={t("quickTranslate.sourceLabel")}
+                      inputClass="min-h-10"
+                      onPaste={(event) => {
+                        if (!props.onPasteImage || event.text.trim().length > 0) return;
+                        const image = event.files.find(
+                          (file) => file.type.startsWith("image/") && file.size > 0,
+                        );
+                        if (!image) return;
+                        void image.arrayBuffer().then((buffer) => {
+                          props.onPasteImage?.(new Uint8Array(buffer));
+                        });
+                      }}
+                      onChange={(nextText) => props.session.handleSourceChange(nextText)}
+                      onSubmit={() => {
+                        if (isComposing()) return;
+                        props.session.handleSourceSubmit();
+                      }}
+                      onCompositionChange={({ composing }) => isComposing.set(composing)}
+                      ref={(node) => {
+                        sourceInputRef.set(node);
+                        props.onAttachSourceInput?.(node);
+                      }}
+                    />
+                  }
+                >
+                  <QuickTranslateSourceEditor
+                    testID="quick-translate-source"
+                    frameless
+                    class="w-full"
+                    inputClass="min-h-10"
+                    autoFocus={!props.onAttachSourceInput}
+                    editable={!isSourceCollapsed() && !ocrRecognizing()}
+                    initialFontStep={sourceFontStep()}
+                    onFontStepChange={(step) => {
+                      if (sourceFontStep() !== step) sourceFontStep.set(step);
+                    }}
+                    value={sourceText()}
+                    highlightRange={activeSourceHighlight()}
+                    placeholder={ocrRecognizing() ? "" : t("quickTranslate.sourcePlaceholder")}
+                    accessibilityLabel={t("quickTranslate.sourceLabel")}
+                    onPasteImage={props.onPasteImage}
+                    onChangeText={(nextText) => props.session.handleSourceChange(nextText)}
+                    onSubmitEditing={() => {
+                      if (isComposing()) return;
+                      props.session.handleSourceSubmit();
+                    }}
+                    onCompositionChange={(composing) => isComposing.set(composing)}
+                    escapeHandled={Boolean(props.windowEscapeHandled?.() || popupEscapeActive())}
+                    onSelectionChange={(rawSelection) => {
+                      if (rawSelection && !rawSelection.empty) {
+                        if (activeMatch() !== null) clearActiveMatch();
+                        closeSentencePopover("source-selection");
+                      }
+                    }}
+                    onTextSelectionChange={(sel) => {
+                      selection.handleSelection(
+                        "source",
+                        sel ? { text: sel.text, pageBounds: sel.pageBounds ?? undefined } : null,
+                        {
+                          fullText: sourceText(),
+                          start: sel?.start,
+                          end: sel?.end,
+                          sourceLanguage: props.session.sourceLanguage(),
+                        },
+                      );
+                    }}
+                    selectionMenu={selection.selectionMenu()}
+                    ref={(node) => {
+                      sourceInputRef.set(node);
+                      props.onAttachSourceInput?.(node);
+                    }}
+                  />
+                </If>
+              </If>
+              <If when={showOcrEmptyPlaceholder()}>
+                <View
+                  testID="quick-translate-ocr-placeholder"
+                  accessibilityElementsHidden={true}
+                  class="pointer-events-none absolute inset-0 justify-center gap-2.5 bg-background"
+                >
+                  <Skeleton class="h-3.5 w-5/6" />
+                  <Skeleton class="h-3.5 w-3/5" delay={motion.skeletonStaggerMs} />
+                </View>
+              </If>
+            </View>
+          </If>
+          {renderSourceActions()}
+        </View>
         {renderSourceStatus()}
       </View>
 

@@ -266,6 +266,29 @@ test("quick popup: collapses a non-empty source into a one-line preview and retu
   expect(app.shows("id:quick-translate-collapse-source")).toBe(false);
 });
 
+test("quick popup: keeps the focused editor session across the source toggle", async () => {
+  const app = await open(POPUP_HARNESS, {
+    ...viewport,
+    clock: {},
+    storage: seedWithPresets([makePreset()]),
+  });
+  const input = "id:quick-translate-source";
+  const toggle = "id:quick-translate-collapse-source";
+  const caret = `${input} >> id:rich-editor-caret`;
+  const draft = "f".repeat(68);
+  await app.type(input, draft);
+  await app.press(toggle);
+  await app.waitFor("id:quick-translate-source-preview");
+  expect(app.shows(input)).toBe(false);
+  expect(app.shows("id:harness-source-detached")).toBe(false);
+  await app.press(toggle);
+  await app.clock!.runFor(100);
+  expect(app.viewStyle(caret)?.opacity).toBe(1);
+  await app.keyboard.press("d");
+  expect(app.texts()).toContain(`${draft}d`);
+  expect(app.viewStyle(caret)?.opacity).toBe(1);
+});
+
 test("quick popup: keeps the source caret visible after Clear", async () => {
   const app = await open(POPUP_HARNESS, {
     ...viewport,
