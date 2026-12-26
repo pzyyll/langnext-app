@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0](https://github.com/pzyyll/langnext-app/compare/v0.6.1...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **configuration:** apply replacements immediately and reload stores live ([31a0c35](https://github.com/pzyyll/langnext-app/commit/31a0c35c21e27d70c95560d3165ffced559ef1b2))
+* **settings:** refine semantic model download UI ([675bb49](https://github.com/pzyyll/langnext-app/commit/675bb498bac1785feef69543789cd6e66f0f2ce5))
+* **sidebar:** slide active indicator bar between destinations ([40efba6](https://github.com/pzyyll/langnext-app/commit/40efba66110b77d2e8280b75b30dd9d7baa894ea))
+* **wordbook:** redesign Anki settings page ([91045a2](https://github.com/pzyyll/langnext-app/commit/91045a28dbcfb26eb8793804aad421f7a7594dbe))
+
+
+### Bug Fixes
+
+* **backup:** prevent broken model refs and allow recovery import ([ef1c087](https://github.com/pzyyll/langnext-app/commit/ef1c08725335132a554d911e0fad8b421719c618))
+* **backup:** support exporting Dictionary API channel ([6c61200](https://github.com/pzyyll/langnext-app/commit/6c61200c778479c04ea0e242ae1df891cd832ebb))
+* **dictionary:** move local index status to preview heading ([47a257f](https://github.com/pzyyll/langnext-app/commit/47a257fd3b1f2bef943371a0c9451e7a6af1c709))
+* **quick-translate:** keep popup open when clicking protruding overlay items ([9311fb3](https://github.com/pzyyll/langnext-app/commit/9311fb30d82094d8fe8af20ad473338d004aad0c))
+* **quick-translate:** keep pronunciation playing until audio ends ([ddd42c5](https://github.com/pzyyll/langnext-app/commit/ddd42c5036deb3f730d72fc064bb6c2c10b08bef))
+* **quick-translate:** remove duplicate divider above footer ([8f38726](https://github.com/pzyyll/langnext-app/commit/8f38726920f26d759d34c927d57f7a5a4ca06131))
+* **reactivity:** stop writing signals from effects ([7bff695](https://github.com/pzyyll/langnext-app/commit/7bff695f80c7b9b811aa8cff7dc0626aa673bd3d))
+* **settings:** unify sentence alignment tooltip ([6d0b96a](https://github.com/pzyyll/langnext-app/commit/6d0b96aa86e5af8ad458e6e4751451182c455d62))
+* **sync:** allow rebuilding unreadable local sync ledgers ([a478945](https://github.com/pzyyll/langnext-app/commit/a47894554323509be3158cb7531887dfc3d899ab))
+* **ui:** unify capability notices as dismissible warnings ([5644ee4](https://github.com/pzyyll/langnext-app/commit/5644ee46965c71487a2f5242074fef4e00cd967a))
+
 ## [0.6.1](https://github.com/pzyyll/langnext-app/compare/v0.6.0...v0.6.1) (2026-12-24)
 
 ### Improvements
