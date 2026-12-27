@@ -1,3 +1,4 @@
+import theme from "../../../../theme.json";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "../../../../src/components/ui/button";
 import { InlineNotice } from "../../../../src/components/ui/inline-notice";
@@ -49,6 +50,12 @@ function StabilityApp() {
     <View class="h-[640px] flex-col gap-2 bg-background p-4">
       <View class="flex-row items-center gap-2">
         <Text testID="full-entry-render-count">{String(renderCount())}</Text>
+        <Text>
+          {dictionaryEntryTheme("drawer").background === theme.cssVars.light["surface-subtle"] &&
+          dictionaryEntryTheme("drawer").colorScheme === "light"
+            ? "Light entry"
+            : "Other entry"}
+        </Text>
         <Button
           testID="stability-set-error"
           size="xs"

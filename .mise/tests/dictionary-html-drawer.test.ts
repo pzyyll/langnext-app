@@ -9,8 +9,7 @@ test("html drawer: a local hit opens the read-only HTML entry", async () => {
       platform: "windows",
     },
   );
-  await app.waitFor("id:html-drawer-status", { timeout: 15_000 });
-  expect(app.texts()).toContain("ready");
+  await app.waitUntil(() => app.texts().includes("ready"), { timeout: 15_000 });
   await app.waitFor("id:quick-translate-dictionary-drawer-source", { timeout: 20_000 });
   expect(app.texts()).toContain("Langnext Test Dictionary");
   await app.waitFor("id:quick-translate-dictionary-full-entry-webview", { timeout: 20_000 });

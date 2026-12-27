@@ -13,6 +13,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { t } from "nsh/i18n";
+import appTheme from "../../../theme.json";
 import { DictionaryResourceView } from "langnext-native";
 import { Button } from "../../components/ui/button";
 import type { DictionaryFullEntryReference } from "../../integrations/dictionary";
@@ -53,7 +54,6 @@ export interface DictionaryAnchorRequest {
 }
 
 interface FullEntryStep {
-  background: string;
   reference: DictionaryFullEntryReference;
   document: IsolatedEntryDocument;
   resourceKeys?: string[];
@@ -88,15 +88,17 @@ export interface DictionaryFullEntryProps {
 }
 
 export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
+  // Dictionary CSS can specify dark text, so keep the drawer document on a light surface.
+  const light = canvas === "drawer" ? appTheme.cssVars.light : undefined;
   return {
-    background: canvas === "drawer" ? token("surface-subtle") : token("background"),
-    foreground: token("foreground"),
-    mutedForeground: token("muted-foreground"),
-    border: token("border"),
-    accent: token("brand"),
+    background: light?.["surface-subtle"] ?? token("background"),
+    foreground: light?.foreground ?? token("foreground"),
+    mutedForeground: light?.["muted-foreground"] ?? token("muted-foreground"),
+    border: light?.border ?? token("border"),
+    accent: light?.brand ?? token("brand"),
     fontFamily: appFontStyle()?.fontFamily ?? "system-ui, sans-serif",
     fontSize: 14,
-    colorScheme: colorScheme(),
+    colorScheme: light ? "light" : colorScheme(),
   };
 }
 
@@ -136,7 +138,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const entryViewStyle = () =>
     props.readOnly
       ? {
-          backgroundColor: activeStep()?.background,
+          backgroundColor: props.theme.background,
           ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
         }
       : undefined;
@@ -230,13 +232,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         fallback("oversize");
         return;
       }
-      const step = {
-        reference,
-        document,
-        resourceKeys,
-        resourcesOmitted,
-        background: theme.background,
-      };
+      const step = { reference, document, resourceKeys, resourcesOmitted };
       steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
@@ -472,8 +468,8 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
           ? "w-full shrink-0 rounded-lg border border-border p-3"
           : "min-h-0 flex-1 flex-col"
       }
-      // Keep the padding the same color as the loaded HTML until the entry changes.
-      style={props.readOnly ? { backgroundColor: activeStep()?.background } : undefined}
+      // Match the padding to the document background.
+      style={props.readOnly ? { backgroundColor: props.theme.background } : undefined}
       onLayout={({ bounds }) => rootTop.set(bounds.origin.y)}
     >
       <If when={!props.readOnly}>

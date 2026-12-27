@@ -49,6 +49,16 @@ test("full entry: an unqualified platform keeps the summary without an action", 
   expect(app.texts()).not.toContain("This entry cannot be shown.");
 });
 
+test("full entry: dark mode keeps the drawer entry on the light surface", async () => {
+  const app = await open("./__tests__/dictionary-notice-stability-app.tsx", {
+    ...VIEWPORT,
+    platform: "windows",
+    storage: { "settings.appearance": "dark" },
+  });
+  await app.waitFor("id:full-entry-render-count");
+  expect(app.texts()).toContain("Light entry");
+});
+
 test("full entry: sibling tab state updates do not reload the active HTML document", async () => {
   const app = await open("./__tests__/dictionary-notice-stability-app.tsx", {
     ...VIEWPORT,
