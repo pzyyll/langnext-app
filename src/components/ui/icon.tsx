@@ -25,6 +25,8 @@ import lightningSolidIcon from "../../../assets/icons/lightning-solid.svg";
 import lightningIcon from "../../../assets/icons/lightning.svg";
 import markdownOutlineIcon from "../../../assets/icons/markdown-outline.svg";
 import markdownSolidIcon from "../../../assets/icons/markdown-solid.svg";
+import mdiAlertIcon from "../../../assets/icons/mdi--alert.svg";
+import mdiAlertCircleIcon from "../../../assets/icons/mdi--alert-circle.svg";
 import mdiArrowCollapseIcon from "../../../assets/icons/mdi--arrow-collapse.svg";
 import mdiArrowLeftIcon from "../../../assets/icons/mdi--arrow-left.svg";
 import mdiArrowRightIcon from "../../../assets/icons/mdi--arrow-right.svg";
@@ -61,6 +63,7 @@ import mdiFormatQuoteCloseIcon from "../../../assets/icons/mdi--format-quote-clo
 import mdiHistoryIcon from "../../../assets/icons/mdi--history.svg";
 import mdiImageOutlineIcon from "../../../assets/icons/mdi--image-outline.svg";
 import mdiImagePlusIcon from "../../../assets/icons/mdi--image-plus.svg";
+import mdiInformationIcon from "../../../assets/icons/mdi--information.svg";
 import mdiKeyOutlineIcon from "../../../assets/icons/mdi--key-outline.svg";
 import mdiLanguageMarkdownIcon from "../../../assets/icons/mdi--language-markdown.svg";
 import mdiLanguageMarkdownOutlineIcon from "../../../assets/icons/mdi--language-markdown-outline.svg";
@@ -133,6 +136,8 @@ const ICONS = {
   "lightning-solid": lightningSolidIcon,
   "markdown-outline": markdownOutlineIcon,
   "markdown-solid": markdownSolidIcon,
+  "mdi:alert": mdiAlertIcon,
+  "mdi:alert-circle": mdiAlertCircleIcon,
   "mdi:arrow-collapse": mdiArrowCollapseIcon,
   "mdi:arrow-left": mdiArrowLeftIcon,
   "mdi:arrow-right": mdiArrowRightIcon,
@@ -169,6 +174,7 @@ const ICONS = {
   "mdi:history": mdiHistoryIcon,
   "mdi:image-outline": mdiImageOutlineIcon,
   "mdi:image-plus": mdiImagePlusIcon,
+  "mdi:information": mdiInformationIcon,
   "mdi:key-outline": mdiKeyOutlineIcon,
   "mdi:language-markdown": mdiLanguageMarkdownIcon,
   "mdi:language-markdown-outline": mdiLanguageMarkdownOutlineIcon,

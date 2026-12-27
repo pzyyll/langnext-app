@@ -3,9 +3,9 @@ import { Toast as BaseToast, ToastManager, ToastStack, type ToastEntry } from "n
 import { t } from "nsh/i18n";
 import { motion } from "../motion";
 import { Button } from "./button";
-import { Icon } from "./icon";
+import { Icon, type IconName } from "./icon";
 
-export type ToastTone = "neutral" | "success" | "destructive" | "warning";
+export type ToastTone = "info" | "success" | "destructive" | "warning";
 
 interface ToastPayload {
   id: string;
@@ -57,7 +57,7 @@ function pushToast(tone: ToastTone, title: string, description?: string, timeout
 /** App-wide non-intrusive toast notifications. */
 export const toast = {
   info(title: string, description?: string) {
-    return pushToast("neutral", title, description);
+    return pushToast("info", title, description);
   },
   success(title: string, description?: string) {
     return pushToast("success", title, description);
@@ -76,13 +76,12 @@ export const toast = {
   },
 };
 
-function ToastIcon(props: { tone: ToastTone }) {
-  return (
-    <If when={props.tone === "success"}>
-      <Icon name="check-circle" tone="success-ink" class="mt-0.5 size-4 shrink-0" />
-    </If>
-  );
-}
+const TOAST_STYLES = {
+  info: { icon: "mdi:information", surface: "border-info/80 bg-info/14" },
+  success: { icon: "mdi:check", surface: "border-success/80 bg-success/14" },
+  warning: { icon: "mdi:alert", surface: "border-warning/80 bg-warning/14" },
+  destructive: { icon: "mdi:alert-circle", surface: "border-destructive/80 bg-destructive/14" },
+} satisfies Record<ToastTone, { icon: IconName; surface: string }>;
 
 /** Mounts inside the app root so any screen can trigger transient toasts. */
 export function ToastViewport() {
@@ -109,41 +108,44 @@ export function ToastViewport() {
           <Each of={entries()} key={(entry) => entry.id}>
             {(entry) => {
               const payload = () => entry().value as ToastPayload;
+              const style = () => TOAST_STYLES[payload().tone];
               return (
                 <BaseToast
                   testID={`toast-${payload().tone}`}
                   transitionStatus={entry().status}
                   accessibilityLabel={payload().title}
-                  class={`flex-row items-start gap-2.5 rounded-lg border border-input bg-popover p-3.5 pointer-events-none ${motion.toastTransition}`}
+                  class={`rounded-lg bg-popover pointer-events-none ${motion.toastTransition}`}
                   startingClass={motion.toastHidden}
                   endingClass={motion.toastHidden}
                   onDismissRequest={() => toast.dismiss(entry().id)}
                 >
-                  <ToastIcon tone={payload().tone} />
-                  <If when={payload().tone === "destructive" || payload().tone === "warning"}>
-                    <Icon
-                      name="alert-circle"
-                      tone={payload().tone === "destructive" ? "destructive-ink" : "warning-ink"}
-                      class="mt-0.5 size-4 shrink-0"
-                    />
-                  </If>
-                  <View class="min-w-0 flex-1 gap-0.5">
-                    <Text class="text-sm font-medium text-popover-foreground">
-                      {payload().title}
-                    </Text>
-                    <If when={payload().description !== undefined}>
-                      <Text class="text-xs text-muted-foreground">{payload().description}</Text>
-                    </If>
-                  </View>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    accessibilityLabel={t("common.dismiss")}
-                    onPress={() => toast.dismiss(entry().id)}
-                    class="shrink-0 pointer-events-auto"
+                  {/* Keep the tint over an opaque surface when notifications overlap. */}
+                  <View
+                    class={`min-h-14 flex-row items-center gap-3 rounded-lg border py-3 pl-4 pr-2.5 ${style().surface}`}
                   >
-                    <Icon name="close" tone="muted-foreground" class="size-3.5" />
-                  </Button>
+                    <Icon
+                      name={style().icon}
+                      tone={`${payload().tone}-ink`}
+                      class="size-5.5 shrink-0"
+                    />
+                    <View class="min-w-0 flex-1 gap-0.5">
+                      <Text class="text-sm font-medium text-popover-foreground">
+                        {payload().title}
+                      </Text>
+                      <If when={payload().description !== undefined}>
+                        <Text class="text-xs text-muted-foreground">{payload().description}</Text>
+                      </If>
+                    </View>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      accessibilityLabel={t("common.dismiss")}
+                      onPress={() => toast.dismiss(entry().id)}
+                      class="shrink-0 pointer-events-auto"
+                    >
+                      <Icon name="mdi:close" tone="muted-foreground" class="size-4.5" />
+                    </Button>
+                  </View>
                 </BaseToast>
               );
             }}
