@@ -7,7 +7,7 @@
     "linux": "assets/logos/icon.png"
   },
   "singleInstance": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "build": 1,
   "updater": {
     "github": "pzyyll/langnext-app",
