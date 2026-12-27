@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/pzyyll/langnext-app/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+### Features
+
+* **OpenAI-compatible embedding models for sentence alignment:** You can now add and filter Embedding models on OpenAI-compatible channels (using the OpenAI Embeddings API) and select them for Quick Translate sentence alignment alongside the offline Multilingual E5 Small model, with a redesigned semantic model picker and management layout in Settings. Selecting a channel model sends source text and translations to that channel for alignment, and provider charges may apply. (a18d63c, b9791ab, 250b01b, 1fee89f, 64edc46)
+* **Source editor undo and redo:** Quick Translate's source editor now supports undo (`Ctrl+Z` / `⌘Z`) and redo (`Ctrl+Shift+Z` / `⇧⌘Z` or `Ctrl+Y` / `⌘Y`), starting a fresh edit history whenever a new translation or restored history item replaces the source text. (3000503)
+* **Open offline model folder:** Sentence alignment settings now include an **Open folder** button to open the downloaded offline model directory in the system file manager (Explorer on Windows, Finder on macOS), with a toast notification if opening fails. (0637ab4, ed49ce2)
+
+### Improvements
+
+* **Quick Translate minimalist layout and collapsed source bar:** Collapsing the source editor now compacts it into a single-row bar with inline dictionary and speech controls on a subtle surface, while expanded translation cards sit on the primary background with softer dividers. (165ea5e)
+* **Output card toggle animation:** Quick Translate output card toggle icons now animate smoothly between plus and minus when expanding or collapsing, respecting reduced-motion preferences. (f0709a4)
+* **Sentence alignment highlight visibility:** Matched sentences in the Quick Translate source editor and translated output now use a clearer info-tinted highlight. (ea3fe76)
+* **Inline result-card error notices:** Translation errors inside Quick Translate result cards are now displayed as structured inline notices instead of plain text. (bfe5a33)
+* **Toast styling and status icons:** App-wide toast notifications now use tinted surfaces and distinct status icons for info, success, warning, and destructive states. (8627bf7)
+
+### Bug Fixes
+
+* **Source editor state across collapse:** Collapsing and re-expanding the Quick Translate source input now preserves the rich editor session instead of remounting it, keeping focus and caret behavior intact. (1857f0a)
+* **Scrolling back through dictionary tabs:** Switching to an earlier dictionary source tab in Quick Translate now keeps part of the previous tab visible on the left so you can continue moving backward without manually scrolling. (7b7bd84)
+
 ## [0.7.0](https://github.com/pzyyll/langnext-app/compare/v0.6.1...v0.7.0) (2026-12-26)
 
 ### Improvements
