@@ -74,6 +74,7 @@ export interface QuickTranslateSplitLayoutProps {
   onScroll?: ScrollProps["onScroll"];
   onContentLayout?: (bounds: Bounds) => void;
   content: JSX.Element;
+  layoutWidth?: number;
   drawerOpen: boolean;
   drawerWidth: number;
   maxDrawerWidth?: number;
@@ -84,50 +85,53 @@ export interface QuickTranslateSplitLayoutProps {
 
 export function QuickTranslateSplitLayout(props: QuickTranslateSplitLayoutProps) {
   return (
-    <ResizablePanelGroup
-      testID="quick-translate-split-layout"
-      axis="horizontal"
-      handleAccessibilityLabel={t("dictionary.resizeDrawer")}
-      class="min-h-0"
-      onResize={({ sizes }) => {
-        if (!props.drawerOpen || sizes.length < 2) return;
-        const nextAside = sizes[1];
-        if (nextAside !== undefined) props.onDrawerResize(Math.round(nextAside));
-      }}
-    >
-      <ResizablePanel
-        testID="quick-translate-stream-panel"
-        minSize={MIN_STREAM_PANEL_WIDTH}
-        class="min-h-0 flex-col bg-surface-subtle"
+    // Keep both panes at their final widths while the outer surface animates.
+    <View class="min-h-0 flex-1" style={{ width: props.layoutWidth }}>
+      <ResizablePanelGroup
+        testID="quick-translate-split-layout"
+        axis="horizontal"
+        handleAccessibilityLabel={t("dictionary.resizeDrawer")}
+        class="min-h-0"
+        onResize={({ sizes }) => {
+          if (!props.drawerOpen || sizes.length < 2) return;
+          const nextAside = sizes[1];
+          if (nextAside !== undefined) props.onDrawerResize(Math.round(nextAside));
+        }}
       >
-        <Scroll
-          testID={props.scrollTestID}
-          class="min-h-0 flex-1 bg-surface-subtle"
-          onScroll={props.onScroll}
+        <ResizablePanel
+          testID="quick-translate-stream-panel"
+          minSize={MIN_STREAM_PANEL_WIDTH}
+          class="min-h-0 flex-col bg-surface-subtle"
         >
-          {/* Measure the natural content height, not the scroll viewport. */}
-          <View
-            class="shrink-0"
-            onLayout={({ bounds }) => {
-              props.onContentLayout?.(bounds);
-            }}
+          <Scroll
+            testID={props.scrollTestID}
+            class="min-h-0 flex-1 bg-surface-subtle"
+            onScroll={props.onScroll}
           >
-            {props.content}
-          </View>
-        </Scroll>
-        <If when={props.footer !== undefined}>{props.footer}</If>
-      </ResizablePanel>
-      <ResizablePanel
-        testID="quick-translate-dictionary-panel"
-        visible={props.drawerOpen}
-        fixed
-        size={props.drawerWidth}
-        minSize={MIN_DICTIONARY_ASIDE_WIDTH}
-        maxSize={props.maxDrawerWidth ?? MAX_DICTIONARY_ASIDE_WIDTH}
-        class="min-h-0 flex-col"
-      >
-        <If when={props.drawerOpen}>{props.drawer}</If>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+            {/* Measure the natural content height, not the scroll viewport. */}
+            <View
+              class="shrink-0"
+              onLayout={({ bounds }) => {
+                props.onContentLayout?.(bounds);
+              }}
+            >
+              {props.content}
+            </View>
+          </Scroll>
+          <If when={props.footer !== undefined}>{props.footer}</If>
+        </ResizablePanel>
+        <ResizablePanel
+          testID="quick-translate-dictionary-panel"
+          visible={props.drawerOpen}
+          fixed
+          size={props.drawerWidth}
+          minSize={MIN_DICTIONARY_ASIDE_WIDTH}
+          maxSize={props.maxDrawerWidth ?? MAX_DICTIONARY_ASIDE_WIDTH}
+          class="min-h-0 flex-col"
+        >
+          <If when={props.drawerOpen}>{props.drawer}</If>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </View>
   );
 }

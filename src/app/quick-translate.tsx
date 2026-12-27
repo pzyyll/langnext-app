@@ -5,15 +5,16 @@ import {
   effect,
   keymap as appKeymap,
   platform,
+  reduceMotion,
   signal,
   token,
-  untracked,
   View,
   type Size,
   type ViewRef,
 } from "nsh";
 import { Application, currentWindow, GlobalShortcut, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { motion } from "../components/motion";
 import { Button } from "../components/ui/button";
 import { Icon } from "../components/ui/icon";
 import { toast } from "../components/ui/toast";
@@ -256,10 +257,10 @@ function QuickTranslateWindowBody(props: {
     playbackAllowed,
   });
   const selection = createDictionarySelectionCoordinator({ session });
-  const isDrawerOpen = () => {
+  const isDrawerOpen = computed(() => {
     const drawer = session.dictionaryDrawer();
     return drawer.open && drawer.active !== null;
-  };
+  });
   const screenMaxAsideHeight = () => {
     const workHeight = win.state()?.display?.visibleBounds.size.height;
     if (!workHeight) return MAX_DICTIONARY_ASIDE_HEIGHT;
@@ -297,11 +298,19 @@ function QuickTranslateWindowBody(props: {
       : 0,
   );
   let lastScrollOffset = { x: 0, y: 0 };
-  const drawerReady = signal(false);
-  let lastDrawerOpen = false;
+  type DrawerPhase = "closed" | "widening" | "opening" | "open" | "closing" | "narrowing";
+  const drawerPhase = signal<DrawerPhase>("closed");
+  const drawerMounted = computed(() => ["opening", "open", "closing"].includes(drawerPhase()));
+  const surfaceWidth = signal<number | undefined>(undefined);
   let baseContentWidth = props.controller.openingSize().width;
-  let pendingTargetContentWidth: number | null = null;
-  let waitingForSplitLayout = false;
+  let baseStreamWidth = baseContentWidth - ROOT_BORDER_WIDTH;
+  // Closing cancels the lookup immediately. Keep its last view until it slides out.
+  let lastDrawer = session.dictionaryDrawer();
+  const displayedDrawer = computed(() => {
+    const current = session.dictionaryDrawer();
+    if (current.open && current.active) lastDrawer = current;
+    return lastDrawer;
+  });
   let fitId = 0;
   const markdownActionLabel = () =>
     t(markdownEnabledPreference() ? "quickTranslate.showPlainText" : "quickTranslate.showMarkdown");
@@ -363,6 +372,55 @@ function QuickTranslateWindowBody(props: {
     });
   });
 
+  // Resize the native window once. Only the rounded surface reveals the drawer;
+  // the split underneath always lays out at its final width.
+  effect(() => {
+    if (!isCurrentWindow() || !readyToFit()) return;
+    const open = isDrawerOpen();
+    const phase = drawerPhase();
+    if (phase === (open ? "open" : "closed")) return;
+    const width = windowContentWidth();
+    if (width <= 0 || widthFitPending()) return;
+    const instant = reduceMotion();
+    let frame = requestAnimationFrame((start) => {
+      if (open && (phase === "closed" || phase === "narrowing")) {
+        baseContentWidth = width;
+        // At fractional DPI the two painted borders need not take two layout points.
+        baseStreamWidth = contentSize().width || width - ROOT_BORDER_WIDTH;
+        surfaceWidth.set(width);
+        drawerPhase.set("widening");
+        props.controller.fitContentWidth(win, width + asideWidthBounds().width, ++fitId);
+        return;
+      }
+      if (!open && phase === "narrowing") {
+        surfaceWidth.set(undefined);
+        drawerPhase.set("closed");
+        return;
+      }
+      const moving = open ? "opening" : "closing";
+      if (phase !== moving && !(phase === "widening" && !open)) {
+        drawerPhase.set(moving);
+        return;
+      }
+      const from = surfaceWidth() ?? width;
+      const to = open ? width : baseContentWidth;
+      const tick = (now: number) => {
+        const progress =
+          instant || from === to ? 1 : Math.min(1, (now - start) / motion.dictionaryDrawerMs);
+        if (progress < 1) {
+          surfaceWidth.set(to + (from - to) * (1 - progress) ** 3);
+          frame = requestAnimationFrame(tick);
+          return;
+        }
+        surfaceWidth.set(open ? undefined : to);
+        drawerPhase.set(open ? "open" : "narrowing");
+        if (!open) props.controller.fitContentWidth(win, to, ++fitId);
+      };
+      frame = requestAnimationFrame(tick);
+    });
+    cleanup(() => cancelAnimationFrame(frame));
+  });
+
   effect(() => {
     if (!isCurrentWindow()) return;
     const header = headerHeight();
@@ -375,48 +433,16 @@ function QuickTranslateWindowBody(props: {
       props.controller.traceHeightFit("fit-waiting", { ready, header, content, footer });
       return;
     }
-    if (drawerOpen !== lastDrawerOpen) {
-      lastDrawerOpen = drawerOpen;
-      waitingForSplitLayout = true;
-      if (drawerOpen) {
-        const currentWidth = untracked(windowContentWidth);
-        if (currentWidth > 0) baseContentWidth = currentWidth;
-        pendingTargetContentWidth = baseContentWidth + untracked(() => asideWidthBounds().width);
-      } else {
-        pendingTargetContentWidth = baseContentWidth;
-      }
-    }
-    // Keep the drawer out of the old window layout: even one narrow frame can
-    // make the source editor step down its font. Wait for the native resize and layout.
-    const widthTarget = pendingTargetContentWidth;
-    const resizingWidth = widthFitPending();
-    const drawerVisible = drawerOpen && drawerReady();
-    const layoutReady =
-      !waitingForSplitLayout ||
-      Math.abs(
-        windowContentWidth() -
-          ROOT_BORDER_WIDTH -
-          (drawerVisible ? asideWidthBounds().width : 0) -
-          content.width,
-      ) <= SPLIT_WIDTH_TOLERANCE;
-    if (widthTarget === null && (resizingWidth || !layoutReady)) return;
+    if (drawerPhase() !== (drawerOpen ? "open" : "closed") || widthFitPending()) return;
+    const streamWidth =
+      windowContentWidth() - ROOT_BORDER_WIDTH - (drawerOpen ? asideWidthBounds().width : 0);
+    if (Math.abs(streamWidth - content.width) > SPLIT_WIDTH_TOLERANCE) return;
 
     const id = ++fitId;
     // Coalesce layout events and resize outside the native layout pass.
     let pending = true;
     const frame = requestAnimationFrame(() => {
       pending = false;
-      if (widthTarget !== null) {
-        pendingTargetContentWidth = null;
-        if (!drawerOpen) drawerReady.set(false);
-        props.controller.fitContentWidth(win, widthTarget, id);
-        if (widthFitPending() || !layoutReady) return;
-      }
-      if (drawerOpen && !drawerVisible) {
-        drawerReady.set(true);
-        return;
-      }
-      waitingForSplitLayout = false;
       const height = header + Math.max(content.height + footer, asideHeight) + ROOT_BORDER_HEIGHT;
       props.controller.traceHeightFit("fit-measured", {
         fitId: id,
@@ -438,7 +464,8 @@ function QuickTranslateWindowBody(props: {
     <View
       testID="quick-translate-surface"
       class="flex-1 overflow-hidden rounded-2xl border border-border bg-background text-foreground"
-      style={appFontStyle()}
+      // Clip the full-width split to the animated surface, not the native window.
+      style={{ ...appFontStyle(), width: surfaceWidth() }}
     >
       <View
         testID="quick-translate-header"
@@ -611,13 +638,18 @@ function QuickTranslateWindowBody(props: {
             onSourceCompositionChange={(composing) => sourceComposing.set(composing)}
           />
         }
-        drawerOpen={isDrawerOpen() && drawerReady()}
+        drawerOpen={drawerMounted()}
+        layoutWidth={
+          drawerMounted() && surfaceWidth() !== undefined
+            ? baseStreamWidth + (windowContentWidth() - baseContentWidth)
+            : undefined
+        }
         drawerWidth={asideWidthBounds().width}
         maxDrawerWidth={asideWidthBounds().maxWidth}
         onDrawerResize={(width) => preferredAsideWidth.set(width)}
         drawer={
           <DockedDictionaryDrawer
-            state={session.dictionaryDrawer()}
+            state={displayedDrawer()}
             speech={speech}
             onBack={session.handleLookupBack}
             onPromote={session.handlePromoteDictionaryTerm}

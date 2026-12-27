@@ -5371,7 +5371,8 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   await app.waitUntil(() => app.window("quick-translate").state()?.visible === false);
 });
 
-test("dictionary window: widens without growing while a short entry loads", async () => {
+test("dictionary window: slides without reflowing the source or growing taller during lookup", async () => {
+  const word = "hello".repeat(7);
   const dictBaseUrl = "https://dict.test/v1";
   const lookupDelay = 2_000;
   let delayDrawerLookup = false;
@@ -5393,7 +5394,7 @@ test("dictionary window: widens without growing while a short entry loads", asyn
               message: {
                 content: JSON.stringify({
                   found: true,
-                  term: "focus",
+                  term: word,
                   phonetics: [],
                   senses: [{ partOfSpeech: "verb", glosses: ["Concentrate"] }],
                 }),
@@ -5407,7 +5408,7 @@ test("dictionary window: widens without growing while a short entry loads", asyn
 
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-source");
-  await app.type("id:quick-translate-source", "focus");
+  await app.type("id:quick-translate-source", word);
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().includes(translation));
   await app.waitFor("role:button[See dictionary]");
@@ -5416,15 +5417,35 @@ test("dictionary window: widens without growing while a short entry loads", asyn
   const closed = popupSize();
 
   const streamWidth = () => app.layout("id:quick-translate-scroll")!.width;
-  const sourceSize = () => app.spanStyle("id:quick-translate-source >> text:focus").fontSize;
+  const sourceSize = () => app.spanStyle(`id:quick-translate-source >> text:${word}`).fontSize;
+  const sourceHeight = () => app.layout("id:quick-translate-source")!.height;
+  const initialHeight = sourceHeight();
   const initialWidth = streamWidth();
   const initialSize = sourceSize();
   expect(initialSize).toBeTruthy();
+  const surfaceWidth = () => app.layout("id:quick-translate-surface")!.width;
+  let sawLoading = false;
+  const checkSlide = async (opening: boolean) => {
+    const widths: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      await app.clock!.runFor(20);
+      widths.push(surfaceWidth());
+      sawLoading ||= app.shows("id:quick-translate-dictionary-drawer-loading");
+      expect(sourceSize()).toBe(initialSize);
+      expect(sourceHeight()).toBe(initialHeight);
+      // The divider can take one point from the stream.
+      expect(Math.abs(streamWidth() - initialWidth)).toBeLessThanOrEqual(1);
+    }
+    expect(new Set(widths).size).toBeGreaterThan(2);
+    expect(widths).toEqual([...widths].sort((a, b) => (opening ? a - b : b - a)));
+  };
   delayDrawerLookup = true;
+  app.clock!.pause();
   await app.press("role:button[See dictionary]");
-  expect(streamWidth()).toBeGreaterThanOrEqual(initialWidth - 1);
-  await app.waitFor("id:quick-translate-dictionary-drawer-loading");
-  await app.waitUntil(() => popupSize().width > closed.width);
+  await checkSlide(true);
+  app.clock!.resume();
+  expect(sawLoading).toBe(true);
+  expect(popupSize().width).toBeGreaterThan(closed.width);
   expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
 
   expect(sourceSize()).toBe(initialSize);
@@ -5433,7 +5454,10 @@ test("dictionary window: widens without growing while a short entry loads", asyn
   expect(sourceSize()).toBe(initialSize);
   expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
 
+  app.clock!.pause();
   await app.keyboard.press("escape");
+  await checkSlide(false);
+  app.clock!.resume();
   await app.waitUntil(() => Math.abs(popupSize().width - closed.width) <= 1);
   expect(sourceSize()).toBe(initialSize);
 });
