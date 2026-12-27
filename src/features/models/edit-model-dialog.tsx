@@ -20,6 +20,7 @@ import {
 } from "../../modules/ai/runtime/pi-model";
 import {
   getModelApiTypeItems,
+  inferModelType,
   MODEL_DEFAULT_API_VALUE,
   resolveEffectiveApi,
   resolveEffectiveCapabilities,
@@ -86,6 +87,9 @@ export function EditModelDialog(props: EditModelDialogProps) {
   const contextLimit = signal("");
   const maxTokens = signal("");
   const modelType = signal<ProviderModel["modelType"]>(undefined);
+  const isEmbedding = () =>
+    (modelType() ?? (props.model ? inferModelType(props.model.modelKey) : "generation")) ===
+    "embedding";
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
   const thinkingCustomized = signal(false);
@@ -246,7 +250,8 @@ export function EditModelDialog(props: EditModelDialogProps) {
       return;
     }
 
-    if (!validateThinking()) return;
+    const embedding = isEmbedding();
+    if (!embedding && !validateThinking()) return;
 
     submitting.set(true);
     submitError.set(null);
@@ -255,7 +260,8 @@ export function EditModelDialog(props: EditModelDialogProps) {
         id: model.id,
         modelType: modelType(),
         displayNameOverride: displayNameOverride().trim() || null,
-        apiOverride: apiOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiOverride() as Api),
+        apiOverride:
+          embedding || apiOverride() === MODEL_DEFAULT_API_VALUE ? null : (apiOverride() as Api),
         capabilities: {
           text: capText(),
           image: capImage(),
@@ -341,51 +347,62 @@ export function EditModelDialog(props: EditModelDialogProps) {
               value={modelType()}
               onChange={(value) => modelType.set(value)}
             />
-            <FormField label={t("models.column.apiType")}>
-              <Select
-                testID="edit-model-api-select"
-                accessibilityLabel={t("models.column.apiType")}
-                items={getModelApiTypeItems(props.presetId, props.model?.apiOverride ?? null)}
-                value={apiOverride()}
-                onChange={(v) => {
-                  if (v) {
-                    apiOverride.set(v);
-                    if (props.model) refreshThinkingRules(props.model, v);
-                    thinkingRowErrors.set({});
-                    thinkingSummaryError.set(null);
-                  }
-                }}
-              />
-            </FormField>
+            <If when={isEmbedding()}>
+              <FormField label={t("models.column.apiType")}>
+                <View class="h-9 flex-row items-center rounded border border-input bg-surface-control px-3">
+                  <Text class="text-sm text-foreground">{t("models.api.embedding")}</Text>
+                </View>
+              </FormField>
+            </If>
+            <If when={!isEmbedding()}>
+              <FormField label={t("models.column.apiType")}>
+                <Select
+                  testID="edit-model-api-select"
+                  accessibilityLabel={t("models.column.apiType")}
+                  items={getModelApiTypeItems(props.presetId, props.model?.apiOverride ?? null)}
+                  value={apiOverride()}
+                  onChange={(v) => {
+                    if (v) {
+                      apiOverride.set(v);
+                      if (props.model) refreshThinkingRules(props.model, v);
+                      thinkingRowErrors.set({});
+                      thinkingSummaryError.set(null);
+                    }
+                  }}
+                />
+              </FormField>
+            </If>
 
-            <FormField label={t("models.model.capabilities")}>
-              <View class="flex-row flex-wrap gap-4 pt-1">
-                <Checkbox
-                  testID="edit-model-cap-text"
-                  label={t("models.capability.text")}
-                  checked={capText()}
-                  onChange={(checked) => capText.set(checked)}
-                />
-                <Checkbox
-                  testID="edit-model-cap-image"
-                  label={t("models.capability.image")}
-                  checked={capImage()}
-                  onChange={(checked) => capImage.set(checked)}
-                />
-                <Checkbox
-                  testID="edit-model-cap-pdf"
-                  label={t("models.capability.pdf")}
-                  checked={capPdf()}
-                  onChange={(checked) => capPdf.set(checked)}
-                />
-                <Checkbox
-                  testID="edit-model-cap-video"
-                  label={t("models.capability.video")}
-                  checked={capVideo()}
-                  onChange={(checked) => capVideo.set(checked)}
-                />
-              </View>
-            </FormField>
+            <If when={!isEmbedding()}>
+              <FormField label={t("models.model.capabilities")}>
+                <View class="flex-row flex-wrap gap-4 pt-1">
+                  <Checkbox
+                    testID="edit-model-cap-text"
+                    label={t("models.capability.text")}
+                    checked={capText()}
+                    onChange={(checked) => capText.set(checked)}
+                  />
+                  <Checkbox
+                    testID="edit-model-cap-image"
+                    label={t("models.capability.image")}
+                    checked={capImage()}
+                    onChange={(checked) => capImage.set(checked)}
+                  />
+                  <Checkbox
+                    testID="edit-model-cap-pdf"
+                    label={t("models.capability.pdf")}
+                    checked={capPdf()}
+                    onChange={(checked) => capPdf.set(checked)}
+                  />
+                  <Checkbox
+                    testID="edit-model-cap-video"
+                    label={t("models.capability.video")}
+                    checked={capVideo()}
+                    onChange={(checked) => capVideo.set(checked)}
+                  />
+                </View>
+              </FormField>
+            </If>
 
             <View class="flex-row gap-3">
               <FormField label={t("models.model.contextLimit")} class="min-w-0 flex-1">
@@ -418,23 +435,25 @@ export function EditModelDialog(props: EditModelDialogProps) {
               </Text>
             </If>
 
-            <ThinkingLevelsField
-              context={thinkingRules()}
-              enabled={thinkingCustomized()}
-              rows={() => thinkingRows()}
-              rowErrors={() => thinkingRowErrors()}
-              summaryError={thinkingSummaryError()}
-              disabled={submitting()}
-              onEnabledChange={handleThinkingEnabledChange}
-              onRowsChange={(rows) => {
-                thinkingRows.set(rows);
-                thinkingSummaryError.set(null);
-              }}
-              onEdit={clearThinkingRowError}
-              onRegisterFocusRow={(focus) => {
-                focusThinkingRow = focus;
-              }}
-            />
+            <If when={!isEmbedding()}>
+              <ThinkingLevelsField
+                context={thinkingRules()}
+                enabled={thinkingCustomized()}
+                rows={() => thinkingRows()}
+                rowErrors={() => thinkingRowErrors()}
+                summaryError={thinkingSummaryError()}
+                disabled={submitting()}
+                onEnabledChange={handleThinkingEnabledChange}
+                onRowsChange={(rows) => {
+                  thinkingRows.set(rows);
+                  thinkingSummaryError.set(null);
+                }}
+                onEdit={clearThinkingRowError}
+                onRegisterFocusRow={(focus) => {
+                  focusThinkingRow = focus;
+                }}
+              />
+            </If>
           </>
         )}
       </If>

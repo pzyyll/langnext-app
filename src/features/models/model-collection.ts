@@ -11,6 +11,7 @@ import type {
 import type { ModelApiInitialization } from "../../modules/ai/contracts/provider";
 import type { ThinkingLevelMap } from "../../modules/ai/runtime/thinking-levels";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
+import { inferModelType } from "./model-helpers";
 
 function defaultCapabilities(): CapabilityFlags {
   return { text: true, image: false, pdf: false, video: false };
@@ -51,7 +52,10 @@ export function createManualProviderModel(
   if (!modelKey) {
     throw new Error(t("models.error.modelIdRequired"));
   }
-  if (input.apiOverride !== null && !aiRegistry.isApiSupported(input.presetId, input.apiOverride)) {
+  const modelType = input.modelType ?? input.facts?.modelType;
+  const embedding = (modelType ?? inferModelType(modelKey)) === "embedding";
+  const apiOverride = embedding ? null : input.apiOverride;
+  if (apiOverride !== null && !aiRegistry.isApiSupported(input.presetId, apiOverride)) {
     throw new Error(t("models.error.unsupportedProtocol"));
   }
   if (existingChannelModels.some((m) => m.modelKey === modelKey)) {
@@ -67,9 +71,9 @@ export function createManualProviderModel(
     enabled: input.enabled,
     keepWhenUnused: true,
     displayName: null,
-    modelType: input.modelType ?? input.facts?.modelType,
+    modelType,
     displayNameOverride: input.displayNameOverride?.trim() || null,
-    apiOverride: input.apiOverride,
+    apiOverride,
     capabilities: input.facts?.capabilities ?? defaultCapabilities(),
     contextLimit: input.facts?.contextLimit ?? null,
     maxTokens: input.facts?.maxTokens ?? null,
@@ -93,16 +97,19 @@ export function applyModelConfigUpdate(
   if (!target) {
     throw new Error(t("models.error.modelGone"));
   }
-  if (input.apiOverride !== null && !aiRegistry.isApiSupported(input.presetId, input.apiOverride)) {
+  const modelType = input.modelType ?? target.modelType;
+  const embedding = (modelType ?? inferModelType(target.modelKey)) === "embedding";
+  const apiOverride = embedding ? null : input.apiOverride;
+  if (apiOverride !== null && !aiRegistry.isApiSupported(input.presetId, apiOverride)) {
     throw new Error(t("models.error.unsupportedProtocol"));
   }
 
   const updated: ProviderModel = {
     ...target,
     keepWhenUnused: true,
-    modelType: input.modelType ?? target.modelType,
+    modelType,
     displayNameOverride: input.displayNameOverride?.trim() || null,
-    apiOverride: input.apiOverride,
+    apiOverride,
     capabilities: input.capabilities,
     contextLimit: input.contextLimit,
     maxTokens: input.maxTokens,
@@ -158,9 +165,12 @@ export function mergeDiscoveredCatalog(params: {
     const prev = existingByKey.get(remote.modelKey);
     if (prev) {
       updatedCount += 1;
+      const modelType = prev.modelType ?? remote.modelType;
+      const embedding = (modelType ?? inferModelType(prev.modelKey)) === "embedding";
       merged.push({
         ...prev,
-        modelType: prev.modelType ?? remote.modelType,
+        modelType,
+        apiOverride: embedding ? null : prev.apiOverride,
         keepWhenUnused: prev.keepWhenUnused ?? true,
         displayName: remote.displayName ?? prev.displayName,
         syncStatus: "active",
@@ -169,6 +179,7 @@ export function mergeDiscoveredCatalog(params: {
       });
     } else {
       addedCount += 1;
+      const embedding = (remote.modelType ?? inferModelType(remote.modelKey)) === "embedding";
       merged.push({
         id: crypto.randomUUID(),
         providerId,
@@ -180,7 +191,8 @@ export function mergeDiscoveredCatalog(params: {
         keepWhenUnused: false,
         displayName: remote.displayName,
         displayNameOverride: null,
-        apiOverride: modelApiInitialization === "native" ? (remote.nativeApi ?? null) : null,
+        apiOverride:
+          !embedding && modelApiInitialization === "native" ? (remote.nativeApi ?? null) : null,
         capabilities: remote.capabilities,
         contextLimit: remote.contextLimit,
         maxTokens: remote.maxTokens,

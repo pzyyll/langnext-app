@@ -70,7 +70,7 @@ export function inferModelType(key: string): NonNullable<ProviderModel["modelTyp
     : "generation";
 }
 
-export function isEmbeddingModel(model: ProviderModel): boolean {
+export function isEmbeddingModel(model: Pick<ProviderModel, "modelType" | "modelKey">): boolean {
   return (model.modelType ?? inferModelType(model.modelKey)) === "embedding";
 }
 
@@ -110,6 +110,9 @@ export function isEffectiveApiSupported(
 }
 
 export function formatModelApiTypeDisplay(model: ProviderModel, channelDefaultApi: Api): string {
+  if (isEmbeddingModel(model)) {
+    return t("models.api.embedding");
+  }
   const effectiveApi = resolveEffectiveApi(model, channelDefaultApi);
   if (model.apiOverride) {
     return getApiLabel(effectiveApi);

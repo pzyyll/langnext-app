@@ -356,8 +356,12 @@ settings:
   quickTranslate:
     sentenceAlignment: 译文对照
     alignmentHelp: 匹配原文和译文中的对应句子。
-    alignmentSource: 对照模型
-    builtIn: 内置 · Multilingual E5 Small
+    builtInGroup: 内置
+    manageModels: 管理渠道模型
+    localProcessing: 仅在此设备处理
+    removeDownload: 移除下载
+    localChannelNote: "对照时，原文和译文将发送至本机 %{channel}。"
+    remoteChannelNote: "对照时，原文和译文将发送至 %{channel}，可能产生费用。"
     unavailableChoice: 模型不可用
     alignmentPaused: 模型不可用或配置已变更，请重新选择模型以恢复对照。
     consentTitle: 允许使用此嵌入模型？
@@ -1114,6 +1118,7 @@ models:
     noMatch: 没有匹配的模型
   api:
     default: 默认（%{name}）
+    embedding: OpenAI Embeddings
   action:
     select: 选择
     deleteSelected: 删除（%{count}）

@@ -559,7 +559,13 @@ function MainWindow(props: { platformOs: string; shortcuts?: TranslationShortcut
         </If>
         <If when={page() === "settings"}>
           <PageSurface testID="settings-page" layout="split">
-            <SettingsPage platformOs={props.platformOs} shortcuts={props.shortcuts} />
+            <SettingsPage
+              platformOs={props.platformOs}
+              shortcuts={props.shortcuts}
+              onManageModels={() =>
+                navigateTo("integrations", () => selectIntegrationSection("models"))
+              }
+            />
           </PageSurface>
         </If>
       </View>

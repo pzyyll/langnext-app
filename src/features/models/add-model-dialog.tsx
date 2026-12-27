@@ -1,4 +1,4 @@
-import { effect, signal, Text, untracked } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../components/ui/button";
 import { AppDialog } from "../../components/ui/dialog";
@@ -13,6 +13,7 @@ import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { FormField } from "../../modules/ai/ui/form-field";
 import {
   getModelApiTypeItems,
+  inferModelType,
   MODEL_AUTO_NATIVE_API_VALUE,
   MODEL_DEFAULT_API_VALUE,
 } from "./model-helpers";
@@ -50,6 +51,7 @@ export function AddModelDialog(props: AddModelDialogProps) {
   const apiType = signal<string>(initialApiChoice());
   const enabled = signal(true);
   const modelType = signal<ProviderModel["modelType"]>(undefined);
+  const isEmbedding = () => (modelType() ?? inferModelType(modelKey())) === "embedding";
   const submitting = signal(false);
   const submitError = signal<string | null>(null);
 
@@ -79,12 +81,14 @@ export function AddModelDialog(props: AddModelDialogProps) {
     submitError.set(null);
     try {
       const choice = apiType();
-      const autoNativeApi = choice === MODEL_AUTO_NATIVE_API_VALUE;
+      const embedding = isEmbedding();
+      const autoNativeApi = !embedding && choice === MODEL_AUTO_NATIVE_API_VALUE;
       await props.onSubmit({
         modelKey: key,
         modelType: modelType(),
         displayNameOverride: displayName().trim() || null,
-        apiOverride: choice === MODEL_DEFAULT_API_VALUE || autoNativeApi ? null : (choice as Api),
+        apiOverride:
+          embedding || choice === MODEL_DEFAULT_API_VALUE || autoNativeApi ? null : (choice as Api),
         ...(autoNativeApi ? { autoNativeApi: true } : {}),
         enabled: enabled(),
       });
@@ -165,17 +169,26 @@ export function AddModelDialog(props: AddModelDialogProps) {
         value={modelType()}
         onChange={(value) => modelType.set(value)}
       />
-      <FormField label={t("models.column.apiType")}>
-        <Select
-          testID="add-model-api-select"
-          accessibilityLabel={t("models.column.apiType")}
-          items={getModelApiTypeItems(props.presetId, null, { includeAutoNative: true })}
-          value={apiType()}
-          onChange={(v) => {
-            if (v) apiType.set(v);
-          }}
-        />
-      </FormField>
+      <If when={isEmbedding()}>
+        <FormField label={t("models.column.apiType")}>
+          <View class="h-9 flex-row items-center rounded border border-input bg-surface-control px-3">
+            <Text class="text-sm text-foreground">{t("models.api.embedding")}</Text>
+          </View>
+        </FormField>
+      </If>
+      <If when={!isEmbedding()}>
+        <FormField label={t("models.column.apiType")}>
+          <Select
+            testID="add-model-api-select"
+            accessibilityLabel={t("models.column.apiType")}
+            items={getModelApiTypeItems(props.presetId, null, { includeAutoNative: true })}
+            value={apiType()}
+            onChange={(v) => {
+              if (v) apiType.set(v);
+            }}
+          />
+        </FormField>
+      </If>
 
       <Switch
         testID="add-model-enabled-switch"

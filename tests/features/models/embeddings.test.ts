@@ -22,24 +22,32 @@ test("embedding choices: only enabled compatible routes can receive texts", asyn
     makeChannel({ id: "disabled", enabled: false }),
     makeChannel({ id: "incompatible", presetId: "custom", defaultApi: "anthropic-messages" }),
   ];
-  const models = channels.map(({ id }) =>
+  const models = [
+    ...channels.map(({ id }) =>
+      makeModel({
+        id,
+        displayNameOverride: "Friendly",
+        providerId: id,
+        modelKey: id === "local" ? "intfloat/multilingual-e5-base" : "text-embedding-3-small",
+        modelType: "embedding",
+        enabled: true,
+      }),
+    ),
     makeModel({
-      id,
-      displayNameOverride: "Friendly",
-      providerId: id,
-      modelKey: id === "local" ? "intfloat/multilingual-e5-base" : "text-embedding-3-small",
-      modelType: "embedding",
+      id: "local-stale-override",
+      displayNameOverride: "Inferred",
+      providerId: "local",
+      modelKey: "mxbai-embed-large:latest",
+      apiOverride: "anthropic-messages",
       enabled: true,
     }),
-  );
+  ];
   const storage = makeSeedStorage({ channels, models });
   for (const [key, value] of Object.entries(storage)) await Storage.setItem(key, value);
   await loadModelsState();
   const choices = embeddingChoices();
-  expect(choices.map((c) => c.endpoint).sort()).toEqual([
-    "http://localhost:1234/v1/embeddings",
-    "https://api.openai.com/v1/embeddings",
-  ]);
+  expect(choices.map((c) => c.id).sort()).toEqual(["ch-openai", "local", "local-stale-override"]);
+  expect(choices.every((c) => c.endpoint.endsWith("/v1/embeddings"))).toBe(true);
   const local = choices.find((choice) => choice.id === "local")!;
   expect(local.name).toBe("Friendly (intfloat/multilingual-e5-base)");
   expect(isE5(local)).toBe(true);

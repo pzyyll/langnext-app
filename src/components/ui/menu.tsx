@@ -1,4 +1,12 @@
-import { Text, View, type Align, type JSX, type Placement } from "nsh";
+import {
+  Text,
+  View,
+  type Align,
+  type JSX,
+  type Placement,
+  type StyleProp,
+  type ViewStyle,
+} from "nsh";
 import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
@@ -18,6 +26,7 @@ interface MenuProps {
   align?: Align;
   offset?: number;
   popupClass?: string;
+  popupStyle?: StyleProp<ViewStyle>;
   trigger: JSX.Element;
   children?: JSX.Element;
 }
@@ -33,6 +42,7 @@ export function Menu(props: MenuProps) {
       align={props.align ?? "start"}
       offset={props.offset ?? 4}
       popupClass={`${props.popupClass ?? "w-48 max-h-44"} ${DROPDOWN_POPUP_SURFACE}`}
+      popupStyle={props.popupStyle}
       popupStartingClass={motion.popupHidden}
       popupEndingClass={motion.popupHidden}
       trigger={props.trigger}

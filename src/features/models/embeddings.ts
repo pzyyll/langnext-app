@@ -4,11 +4,7 @@ import { ProviderProtocolError } from "../../modules/ai/contracts/errors";
 import { requestEmbeddings, isE5Model } from "../../modules/ai/runtime/embeddings";
 import { aiRegistry } from "../../modules/ai/runtime/registry";
 import { inspectBaseUrl, isLoopbackHost } from "./connection";
-import {
-  isEmbeddingModel,
-  resolveEffectiveApi,
-  resolveEffectiveDisplayName,
-} from "./model-helpers";
+import { isEmbeddingModel, resolveEffectiveDisplayName } from "./model-helpers";
 import { getSavedChannelCredential, modelsStore } from "./store";
 
 export interface EmbeddingChoice {
@@ -20,6 +16,8 @@ export interface EmbeddingChoice {
 
 function embeddingEndpoint(channel: ProviderChannel): string | null {
   if (!channel.enabled || (channel.presetId !== "openai" && channel.presetId !== "custom"))
+    return null;
+  if (channel.defaultApi !== "openai-completions" && channel.defaultApi !== "openai-responses")
     return null;
   const root = channel.baseUrl ?? aiRegistry.getProvider(channel.presetId).defaultBaseUrl;
   const check = inspectBaseUrl(root ?? "");
@@ -44,8 +42,6 @@ export function embeddingChoices(): EmbeddingChoice[] {
         !isEmbeddingModel(model)
       )
         continue;
-      const api = resolveEffectiveApi(model, channel.defaultApi);
-      if (api !== "openai-completions" && api !== "openai-responses") continue;
       const name = resolveEffectiveDisplayName(model);
       choices.push({
         id: model.id,

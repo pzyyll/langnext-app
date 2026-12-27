@@ -108,10 +108,18 @@ function TranslationCaptureCard(props: { compact: boolean; platformOs: string })
 }
 
 /** Settings → Translation: the Quick Translate window and the selection/copy triggers. */
-export function TranslationSection(props: { compact: boolean; platformOs: string }) {
+export function TranslationSection(props: {
+  compact: boolean;
+  platformOs: string;
+  onManageModels?: () => void;
+}) {
   return (
     <View class={props.compact ? "gap-4" : "gap-5"}>
-      <QuickTranslateWindowCard compact={props.compact} platformOs={props.platformOs} />
+      <QuickTranslateWindowCard
+        compact={props.compact}
+        platformOs={props.platformOs}
+        onManageModels={props.onManageModels}
+      />
       <If when={canUseDoubleCopy(props.platformOs)}>
         <TranslationCaptureCard compact={props.compact} platformOs={props.platformOs} />
       </If>

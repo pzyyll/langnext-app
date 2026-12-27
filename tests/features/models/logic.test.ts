@@ -157,6 +157,50 @@ test("provider channels: unsupported apiOverride is not silently rewritten to Ch
   expect(formatModelApiTypeDisplay(unsupported, "openai-completions")).toBe(unsupportedApi);
 });
 
+test("provider channels: embedding models use the OpenAI Embeddings interface without a chat API override", () => {
+  expect(
+    formatModelApiTypeDisplay(
+      makeModel({ modelKey: "mxbai-embed-large:latest" }),
+      "openai-completions",
+    ),
+  ).toBe("OpenAI Embeddings");
+  expect(
+    formatModelApiTypeDisplay(
+      makeModel({ modelKey: "text-embedding-3-small", apiOverride: "anthropic-messages" }),
+      "openai-responses",
+    ),
+  ).toBe("OpenAI Embeddings");
+
+  const draft = createChannelDraft("openai");
+  const explicit = draft.addManualModel({
+    modelKey: "text-embedding-3-small",
+    modelType: "embedding",
+    displayNameOverride: null,
+    apiOverride: "openai-responses",
+    enabled: true,
+  });
+  expect(explicit.apiOverride).toBeNull();
+
+  const inferred = draft.addManualModel({
+    modelKey: "bge-m3",
+    displayNameOverride: null,
+    apiOverride: "openai-completions",
+    enabled: true,
+  });
+  expect(inferred.apiOverride).toBeNull();
+
+  const updated = draft.updateModel({
+    id: explicit.id,
+    modelType: "embedding",
+    displayNameOverride: "Embedding",
+    apiOverride: "openai-responses",
+    capabilities: explicit.capabilities,
+    contextLimit: null,
+    maxTokens: null,
+  });
+  expect(updated.apiOverride).toBeNull();
+});
+
 test("provider channels: draft catalog merge deduplicates by model ID and preserves edits", () => {
   const draft = createChannelDraft("deepseek");
   const baseCapabilities = { text: true, image: false, pdf: false, video: false };

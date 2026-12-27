@@ -356,8 +356,12 @@ settings:
   quickTranslate:
     sentenceAlignment: Sentence alignment
     alignmentHelp: Match sentences in the source and translation.
-    alignmentSource: Alignment model
-    builtIn: Built-in · Multilingual E5 Small
+    builtInGroup: Built-in
+    manageModels: Manage channel models
+    localProcessing: Processed only on this device
+    removeDownload: Remove download
+    localChannelNote: "Alignment sends the source and translations to %{channel} on this device."
+    remoteChannelNote: "Alignment sends the source and translations to %{channel}. Charges may apply."
     unavailableChoice: Model unavailable
     alignmentPaused: The model is unavailable or has changed. Select a model to resume alignment.
     consentTitle: Allow this embedding model?
@@ -1114,6 +1118,7 @@ models:
     noMatch: No matching models
   api:
     default: "Default (%{name})"
+    embedding: OpenAI Embeddings
   action:
     select: Select
     deleteSelected: Delete (%{count})

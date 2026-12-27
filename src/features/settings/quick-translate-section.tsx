@@ -1,14 +1,17 @@
 import { cleanup, setAccessibilityFocus, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { MenuItem as BaseMenuItem } from "nsh/base";
+import { motion } from "../../components/motion";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, SectionHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/dialog";
 import { Icon } from "../../components/ui/icon";
+import { Menu } from "../../components/ui/menu";
 import { Progress } from "../../components/ui/progress";
-import { Select } from "../../components/ui/select";
-import { embeddingChoices, type EmbeddingChoice } from "../models/embeddings";
 import { Switch } from "../../components/ui/switch";
+import { isLoopbackHost } from "../models/connection";
+import { embeddingChoices, type EmbeddingChoice } from "../models/embeddings";
 import { SentenceAlignmentNative } from "langnext-native";
 import { formatModelMegabytes } from "../../services/model-download";
 import {
@@ -41,8 +44,46 @@ function focusTarget(node: ViewRef | null | undefined) {
   setAccessibilityFocus(node);
 }
 
+interface EmbeddingGroup {
+  channel: string;
+  choices: EmbeddingChoice[];
+}
+
+function SemanticChoiceItem(props: {
+  testID: string;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <BaseMenuItem
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      role="menuitemradio"
+      accessibilityLabel={props.label}
+      onSelect={() => props.onSelect()}
+      class={`group flex-row items-center justify-between gap-3 rounded-md px-3 py-2 hover:bg-accent focus:bg-accent active:bg-border checked:bg-brand-soft disabled:opacity-50 ${motion.navigationFeedback}`}
+    >
+      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground group-checked:font-semibold group-checked:text-brand">
+        {props.label}
+      </Text>
+      <Icon
+        name="mdi:check"
+        tone="brand"
+        class="size-4 shrink-0 opacity-0 group-checked:opacity-100"
+      />
+    </BaseMenuItem>
+  );
+}
+
 /** The Quick Translate window area: its translation behaviors and alignment model. */
-export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: string }) {
+export function QuickTranslateWindowCard(props: {
+  compact: boolean;
+  platformOs: string;
+  onManageModels?: () => void;
+}) {
   const label = () => t("settings.quickTranslate.sentenceAlignment");
   const hint = () => t("settings.quickTranslate.alignmentHelp");
   const modelStatus = () => alignmentModel.status();
@@ -61,18 +102,50 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
   };
   const pendingChoice = signal<EmbeddingChoice | null>(null);
   const removeDialogOpen = signal(false);
+  const menuWidth = signal(0);
   const local = () => !sentenceAlignmentPaused() && !sentenceAlignmentChoice();
-  const items = () => [
-    { value: "local", title: t("settings.quickTranslate.builtIn") },
-    ...embeddingChoices().map(({ id, channel, name }) => ({
-      value: `channel:${id}`,
-      title: `${channel} · ${name}`,
-    })),
-  ];
-  const selected = () => {
-    const choice = sentenceAlignmentChoice();
-    return choice ? `channel:${choice.id}` : local() ? "local" : null;
+  const selectedChoice = () => sentenceAlignmentChoice();
+  const modelTitle = () => {
+    const choice = selectedChoice();
+    if (choice) return choice.name;
+    if (sentenceAlignmentPaused()) return t("settings.quickTranslate.unavailableChoice");
+    return t("settings.quickTranslate.alignmentModelName");
   };
+  const channelGroups = () => {
+    const groups: EmbeddingGroup[] = [];
+    for (const choice of embeddingChoices()) {
+      const group = groups.find((item) => item.channel === choice.channel);
+      if (group) group.choices.push(choice);
+      else groups.push({ channel: choice.channel, choices: [choice] });
+    }
+    return groups;
+  };
+  const chooseChannel = (choice: EmbeddingChoice) => {
+    const current = selectedChoice();
+    if (current && current.id === choice.id && current.endpoint === choice.endpoint) return;
+    pendingChoice.set({ ...choice });
+  };
+  const channelEndpointIsLocal = () => {
+    const choice = selectedChoice();
+    if (!choice) return false;
+    try {
+      return isLoopbackHost(new URL(choice.endpoint).hostname);
+    } catch {
+      return false;
+    }
+  };
+  const channelNote = () => {
+    const choice = selectedChoice();
+    if (!choice) return "";
+    return t(
+      channelEndpointIsLocal()
+        ? "settings.quickTranslate.localChannelNote"
+        : "settings.quickTranslate.remoteChannelNote",
+      { channel: choice.channel },
+    );
+  };
+  const menuDisabled = () =>
+    sentenceAlignmentSaving() || sentenceAlignmentPendingEnable() || isDownloading();
   const downloadDialogOpen = signal(false);
   const runtime = signal<boolean | null>(null);
   // Apple Silicon links ONNX Runtime at build time; an Intel Mac loads the library
@@ -180,189 +253,261 @@ export function QuickTranslateWindowCard(props: { compact: boolean; platformOs: 
           </Text>
         </If>
         <View class="mx-3 h-px bg-border" />
-        <View class="flex-row items-center justify-between gap-4 px-3 py-1">
-          <Text class="text-sm font-medium text-card-foreground">
-            {t("settings.quickTranslate.alignmentSource")}
+        <View class="gap-2.5 px-3 pb-1 pt-0.5">
+          <Text class="text-base font-semibold text-card-foreground">
+            {t("settings.quickTranslate.semanticModel")}
           </Text>
-          <Select
-            testID="settings-alignment-choice"
-            size="sm"
-            triggerClass="w-56"
-            labelTooltip
-            align="end"
-            accessibilityLabel={t("settings.quickTranslate.alignmentSource")}
-            items={items()}
-            value={selected()}
-            placeholder={t("settings.quickTranslate.unavailableChoice")}
-            disabled={
-              sentenceAlignmentSaving() || sentenceAlignmentPendingEnable() || isDownloading()
-            }
-            onChange={(value) => {
-              if (value === "local") void confirmAlignmentChoice(null);
-              else {
-                const item = embeddingChoices().find(({ id }) => `channel:${id}` === value);
-                if (item) pendingChoice.set({ ...item });
-              }
-            }}
-          />
-        </View>
-        <If when={sentenceAlignmentPaused()}>
-          <Text role="alert" class="px-3 text-sm text-destructive-ink">
-            {t("settings.quickTranslate.alignmentPaused")}
-          </Text>
-        </If>
-        <If when={available() && (local() || modelStatus() === "ready")}>
-          <View class="gap-2.5 px-3 py-2">
-            <View
-              testID="settings-alignment-model"
-              class="flex-row items-center justify-between gap-4"
-            >
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Text class="text-sm font-medium text-card-foreground">
-                  {t("settings.quickTranslate.semanticModel")}
+          <View
+            testID="settings-alignment-model"
+            class="flex-row items-center gap-2"
+            onLayout={({ bounds }) => menuWidth.set(bounds.size.width)}
+          >
+            <View class="min-w-0 flex-1">
+              <Menu
+                popupClass="max-h-96"
+                popupStyle={menuWidth() > 0 ? { width: menuWidth() } : undefined}
+                trigger={
+                  <Button
+                    testID="settings-alignment-choice"
+                    variant="outline"
+                    size="card"
+                    class="w-full"
+                    accessibilityLabel={`${t("settings.quickTranslate.semanticModel")}: ${modelTitle()}`}
+                    disabled={menuDisabled()}
+                  >
+                    <View class="min-w-0 flex-1 flex-row items-center justify-between gap-3">
+                      <View class="min-w-0 flex-1 gap-0.5">
+                        <Text class="truncate text-sm font-semibold text-foreground">
+                          {modelTitle()}
+                        </Text>
+                        <If when={selectedChoice() !== null}>
+                          <Text class="truncate text-xs text-muted-foreground">
+                            {selectedChoice()?.channel ?? ""}
+                          </Text>
+                        </If>
+                        <If when={selectedChoice() === null && !sentenceAlignmentPaused()}>
+                          <View class="flex-row items-center gap-1">
+                            <Text class="text-xs text-muted-foreground">
+                              {t("settings.quickTranslate.builtInGroup")}
+                            </Text>
+                            <If when={showModelSize()}>
+                              <>
+                                <Text class="text-xs text-muted-foreground/60">·</Text>
+                                <Text
+                                  testID="settings-alignment-model-size"
+                                  class="text-xs text-muted-foreground tabular-nums"
+                                >
+                                  {t("settings.quickTranslate.alignmentModelSize", {
+                                    mb: formatModelMegabytes(alignmentModel.totalBytes()),
+                                  })}
+                                </Text>
+                              </>
+                            </If>
+                          </View>
+                        </If>
+                      </View>
+                      <View class="flex-row shrink-0 items-center gap-2">
+                        <If when={local() && available() && modelStatus() === "ready"}>
+                          <Badge
+                            testID="settings-alignment-model-downloaded"
+                            tone="success"
+                            icon="mdi:check"
+                            label={t("settings.quickTranslate.alignmentModelDownloaded")}
+                          />
+                        </If>
+                        <Icon
+                          name="mdi:chevron-down"
+                          tone="muted-foreground"
+                          class="size-4 shrink-0"
+                        />
+                      </View>
+                    </View>
+                  </Button>
+                }
+              >
+                <Text class="px-3 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
+                  {t("settings.quickTranslate.builtInGroup")}
                 </Text>
-                <View class="flex-row flex-wrap items-center gap-1.5">
-                  <Text class="text-xs text-muted-foreground">
-                    {t("settings.quickTranslate.alignmentModelName")}
+                <SemanticChoiceItem
+                  testID="settings-alignment-option-local"
+                  label={t("settings.quickTranslate.alignmentModelName")}
+                  checked={local()}
+                  disabled={!available()}
+                  onSelect={() => {
+                    if (available()) void confirmAlignmentChoice(null);
+                  }}
+                />
+                <Each of={channelGroups()} key={(group) => group.channel}>
+                  {(group) => (
+                    <>
+                      <Text class="px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground">
+                        {group().channel}
+                      </Text>
+                      <Each of={group().choices} key={(item) => item.id}>
+                        {(item) => (
+                          <SemanticChoiceItem
+                            testID={`settings-alignment-option-${item().id}`}
+                            label={item().name}
+                            checked={selectedChoice()?.id === item().id}
+                            onSelect={() => chooseChannel(item())}
+                          />
+                        )}
+                      </Each>
+                    </>
+                  )}
+                </Each>
+                <If when={props.onManageModels !== undefined}>
+                  <BaseMenuItem
+                    testID="settings-alignment-manage-models"
+                    accessibilityLabel={t("settings.quickTranslate.manageModels")}
+                    onSelect={() => props.onManageModels?.()}
+                    class={`mx-1 mt-2 mb-1 flex-row items-center justify-center gap-1.5 rounded-md border border-border bg-surface-subtle px-3 py-2 hover:bg-accent focus:bg-accent active:bg-border ${motion.navigationFeedback}`}
+                  >
+                    <Text class="text-sm font-medium text-brand">
+                      {t("settings.quickTranslate.manageModels")}
+                    </Text>
+                    <Icon name="mdi:arrow-right" tone="brand" class="size-3.5 shrink-0" />
+                  </BaseMenuItem>
+                </If>
+              </Menu>
+            </View>
+            <If when={local() && available() && modelStatus() === "missing"}>
+              <Button
+                testID="settings-alignment-download"
+                variant="outline"
+                size="sm"
+                accessibilityLabel={t("settings.quickTranslate.downloadAlignmentModel")}
+                onPress={() => void downloadAlignmentModel()}
+              >
+                <Icon name="mdi:download-outline" tone="foreground" class="size-3.5 shrink-0" />
+                <Text class="text-sm font-medium text-foreground">
+                  {t("settings.quickTranslate.downloadAlignmentModel")}
+                </Text>
+              </Button>
+            </If>
+            <If when={local() && available() && isDownloading()}>
+              <Button
+                ref={(node) => {
+                  downloadCancelNode = node;
+                }}
+                testID="settings-alignment-download-cancel"
+                variant="outline"
+                size="sm"
+                label={t("common.cancel")}
+                onPress={cancelAlignmentModelDownload}
+              />
+            </If>
+            <If when={local() && available() && modelStatus() === "error"}>
+              <Button
+                ref={(node) => {
+                  downloadRetryNode = node;
+                }}
+                testID="settings-alignment-download-retry"
+                variant="outline"
+                size="sm"
+                accessibilityLabel={t("common.retry")}
+                onPress={() => void downloadAlignmentModel()}
+              >
+                <Icon name="mdi:refresh" tone="foreground" class="size-3.5 shrink-0" />
+                <Text class="text-sm font-medium text-foreground">{t("common.retry")}</Text>
+              </Button>
+            </If>
+          </View>
+          <If when={sentenceAlignmentPaused()}>
+            <Text role="alert" class="text-xs text-destructive-ink">
+              {t("settings.quickTranslate.alignmentPaused")}
+            </Text>
+          </If>
+          <If when={local() && available() && isDownloading()}>
+            <Progress
+              testID="settings-alignment-download-progress-bar"
+              size="sm"
+              value={alignmentModel.progress()}
+              indeterminate={isConnecting()}
+              accessibilityLabel={t("settings.quickTranslate.semanticModel")}
+            >
+              <View class="flex-row items-center justify-between gap-3">
+                <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+                  <Text
+                    testID="settings-alignment-download-progress"
+                    class="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {progressBytesLabel()}
                   </Text>
-                  <If when={showModelSize()}>
+                  <If when={sentenceAlignmentPendingEnable()}>
                     <>
                       <Text class="text-xs text-muted-foreground/60">·</Text>
                       <Text
-                        testID="settings-alignment-model-size"
-                        class="text-xs text-muted-foreground tabular-nums"
+                        testID="settings-alignment-pending-enable"
+                        class="text-xs text-muted-foreground"
                       >
-                        {t("settings.quickTranslate.alignmentModelSize", {
-                          mb: formatModelMegabytes(alignmentModel.totalBytes()),
-                        })}
+                        {t("settings.quickTranslate.alignmentPendingEnable")}
                       </Text>
                     </>
                   </If>
                 </View>
-              </View>
-              <If when={modelStatus() === "ready"}>
-                <>
-                  <Badge
-                    testID="settings-alignment-model-downloaded"
-                    tone="success"
-                    icon="mdi:check"
-                    label={t("settings.quickTranslate.alignmentModelDownloaded")}
-                  />
-                  <Button
-                    testID="settings-alignment-remove"
-                    variant="outline"
-                    size="sm"
-                    disabled={sentenceAlignmentSaving()}
-                    label={t("settings.quickTranslate.removeModel")}
-                    onPress={() => removeDialogOpen.set(true)}
-                  />
-                </>
-              </If>
-              <If when={modelStatus() === "missing"}>
-                <Button
-                  testID="settings-alignment-download"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={t("settings.quickTranslate.downloadAlignmentModel")}
-                  onPress={() => void downloadAlignmentModel()}
-                >
-                  <Icon name="mdi:download-outline" tone="foreground" class="size-3.5 shrink-0" />
-                  <Text class="text-sm font-medium text-foreground">
-                    {t("settings.quickTranslate.downloadAlignmentModel")}
+                <If when={!isConnecting()}>
+                  <Text
+                    testID="settings-alignment-download-percent"
+                    class="shrink-0 text-xs font-medium text-card-foreground tabular-nums"
+                  >
+                    {`${alignmentModel.progress()}%`}
                   </Text>
-                </Button>
-              </If>
-              <If when={isDownloading()}>
+                </If>
+              </View>
+            </Progress>
+          </If>
+          <If when={local() && available() && modelStatus() === "error"}>
+            <View class="flex-row items-center gap-1.5">
+              <Icon name="alert-circle" tone="destructive-ink" class="size-3.5 shrink-0" />
+              <Text
+                testID="settings-alignment-download-error"
+                role="alert"
+                class="min-w-0 flex-1 text-xs text-destructive-ink"
+              >
+                {t("settings.quickTranslate.alignmentModelDownloadFailed")}
+              </Text>
+            </View>
+          </If>
+          <If when={alignmentRemovalFailed()}>
+            <Text role="alert" class="text-xs text-destructive-ink">
+              {t("settings.quickTranslate.removeFailed")}
+            </Text>
+          </If>
+          <If when={local() && unavailable()}>
+            <Text class="text-xs text-muted-foreground">
+              {t("settings.quickTranslate.localOnly")}
+            </Text>
+          </If>
+          <If when={local() && !unavailable()}>
+            <View class="flex-row items-center justify-between gap-3">
+              <Text class="text-xs text-muted-foreground">
+                {t("settings.quickTranslate.localProcessing")}
+              </Text>
+              <If when={available() && modelStatus() === "ready"}>
                 <Button
-                  ref={(node) => {
-                    downloadCancelNode = node;
-                  }}
-                  testID="settings-alignment-download-cancel"
+                  testID="settings-alignment-remove"
                   variant="outline"
                   size="sm"
-                  label={t("common.cancel")}
-                  onPress={cancelAlignmentModelDownload}
+                  disabled={sentenceAlignmentSaving()}
+                  label={t("settings.quickTranslate.removeDownload")}
+                  onPress={() => removeDialogOpen.set(true)}
                 />
               </If>
-              <If when={modelStatus() === "error"}>
-                <Button
-                  ref={(node) => {
-                    downloadRetryNode = node;
-                  }}
-                  testID="settings-alignment-download-retry"
-                  variant="outline"
-                  size="sm"
-                  accessibilityLabel={t("common.retry")}
-                  onPress={() => void downloadAlignmentModel()}
-                >
-                  <Icon name="mdi:refresh" tone="foreground" class="size-3.5 shrink-0" />
-                  <Text class="text-sm font-medium text-foreground">{t("common.retry")}</Text>
-                </Button>
-              </If>
             </View>
-            <If when={isDownloading()}>
-              <Progress
-                testID="settings-alignment-download-progress-bar"
-                size="sm"
-                value={alignmentModel.progress()}
-                indeterminate={isConnecting()}
-                accessibilityLabel={t("settings.quickTranslate.semanticModel")}
-              >
-                <View class="flex-row items-center justify-between gap-3">
-                  <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-                    <Text
-                      testID="settings-alignment-download-progress"
-                      class="text-xs text-muted-foreground tabular-nums"
-                    >
-                      {progressBytesLabel()}
-                    </Text>
-                    <If when={sentenceAlignmentPendingEnable()}>
-                      <>
-                        <Text class="text-xs text-muted-foreground/60">·</Text>
-                        <Text
-                          testID="settings-alignment-pending-enable"
-                          class="text-xs text-muted-foreground"
-                        >
-                          {t("settings.quickTranslate.alignmentPendingEnable")}
-                        </Text>
-                      </>
-                    </If>
-                  </View>
-                  <If when={!isConnecting()}>
-                    <Text
-                      testID="settings-alignment-download-percent"
-                      class="shrink-0 text-xs font-medium text-card-foreground tabular-nums"
-                    >
-                      {`${alignmentModel.progress()}%`}
-                    </Text>
-                  </If>
-                </View>
-              </Progress>
-            </If>
-            <If when={modelStatus() === "error"}>
-              <View class="flex-row items-center gap-1.5">
-                <Icon name="alert-circle" tone="destructive-ink" class="size-3.5 shrink-0" />
-                <Text
-                  testID="settings-alignment-download-error"
-                  role="alert"
-                  class="min-w-0 flex-1 text-xs text-destructive-ink"
-                >
-                  {t("settings.quickTranslate.alignmentModelDownloadFailed")}
-                </Text>
-              </View>
-            </If>
-          </View>
-        </If>
-        <If when={alignmentRemovalFailed()}>
-          <Text role="alert" class="px-3 text-sm text-destructive-ink">
-            {t("settings.quickTranslate.removeFailed")}
-          </Text>
-        </If>
-        <If when={local() && unavailable()}>
-          <Text class="px-3 py-2 text-sm text-muted-foreground">
-            {t("settings.quickTranslate.localOnly")}
-          </Text>
-        </If>
+          </If>
+          <If when={selectedChoice() !== null}>
+            <Text
+              class={
+                channelEndpointIsLocal()
+                  ? "text-xs text-muted-foreground"
+                  : "text-xs text-warning-ink"
+              }
+            >
+              {channelNote()}
+            </Text>
+          </If>
+        </View>
       </Card>
       <ConfirmDialog
         testID="settings-alignment-consent-dialog"

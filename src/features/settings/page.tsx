@@ -275,6 +275,7 @@ function AppearanceSection(props: { compact: boolean }) {
 export function SettingsPage(props: {
   platformOs?: string;
   shortcuts?: TranslationShortcutSettings;
+  onManageModels?: () => void;
 }) {
   const compact = isCompactPageLayout;
   const currentOs = () => props.platformOs ?? platform.os;
@@ -329,7 +330,11 @@ export function SettingsPage(props: {
                 />
               </If>
               <If when={selectedSection() === "translation"}>
-                <TranslationSection compact={compact()} platformOs={currentOs()} />
+                <TranslationSection
+                  compact={compact()}
+                  platformOs={currentOs()}
+                  onManageModels={props.onManageModels}
+                />
               </If>
               <If when={selectedSection() === "backup"}>
                 <BackupSection compact={compact()} />
