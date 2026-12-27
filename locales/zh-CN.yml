@@ -359,6 +359,8 @@ settings:
     builtInGroup: 离线模型
     manageModels: 管理渠道模型
     removeDownload: 移除下载
+    openModelFolder: 打开文件夹
+    openModelFolderFailed: 无法打开模型文件夹。
     unavailableChoice: 模型不可用
     alignmentPaused: 模型不可用或配置已变更，请重新选择模型以恢复对照。
     removeModel: 移除

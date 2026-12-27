@@ -359,6 +359,8 @@ settings:
     builtInGroup: Offline model
     manageModels: Manage channel models
     removeDownload: Remove download
+    openModelFolder: Open folder
+    openModelFolderFailed: Could not open the model folder.
     unavailableChoice: Model unavailable
     alignmentPaused: The model is unavailable or has changed. Select a model to resume alignment.
     removeModel: Remove

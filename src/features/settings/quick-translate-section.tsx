@@ -106,6 +106,7 @@ export function QuickTranslateWindowCard(props: {
     });
   };
   const removeDialogOpen = signal(false);
+  const openFolderFailed = signal(false);
   const menuWidth = signal(0);
   const local = () => !sentenceAlignmentPaused() && !sentenceAlignmentChoice();
   const selectedChoice = () => sentenceAlignmentChoice();
@@ -174,6 +175,17 @@ export function QuickTranslateWindowCard(props: {
     runtime.set(present);
     if (available() && modelStatus() === "checking") void alignmentModel.checkInstalled();
   })();
+
+  const openModelFolder = async () => {
+    openFolderFailed.set(false);
+    let opened = false;
+    try {
+      opened = await SentenceAlignmentNative.openSemanticModelFolder();
+    } catch {
+      opened = false;
+    }
+    if (!opened) openFolderFailed.set(true);
+  };
 
   const handleSwitchChange = async (checked: boolean) => {
     if (!checked) {
@@ -526,21 +538,49 @@ export function QuickTranslateWindowCard(props: {
                   </Text>
                 </If>
               </View>
-              <Button
-                testID="settings-alignment-remove"
-                variant="destructive-ghost"
-                size="sm"
-                class="shrink-0"
-                disabled={sentenceAlignmentSaving()}
-                accessibilityLabel={t("settings.quickTranslate.removeDownload")}
-                onPress={() => removeDialogOpen.set(true)}
-              >
-                <Icon name="mdi:delete-outline" tone="destructive-ink" class="size-3.5 shrink-0" />
-                <Text class="text-sm font-medium text-destructive-ink">
-                  {t("settings.quickTranslate.removeDownload")}
-                </Text>
-              </Button>
+              <View class="shrink-0 flex-row items-center gap-1">
+                <Button
+                  testID="settings-alignment-open-folder"
+                  variant="ghost"
+                  size="sm"
+                  class="shrink-0"
+                  accessibilityLabel={t("settings.quickTranslate.openModelFolder")}
+                  onPress={() => void openModelFolder()}
+                >
+                  <Icon name="mdi:folder-outline" tone="foreground" class="size-3.5 shrink-0" />
+                  <Text class="text-sm font-medium text-foreground">
+                    {t("settings.quickTranslate.openModelFolder")}
+                  </Text>
+                </Button>
+                <Button
+                  testID="settings-alignment-remove"
+                  variant="destructive-ghost"
+                  size="sm"
+                  class="shrink-0"
+                  disabled={sentenceAlignmentSaving()}
+                  accessibilityLabel={t("settings.quickTranslate.removeDownload")}
+                  onPress={() => removeDialogOpen.set(true)}
+                >
+                  <Icon
+                    name="mdi:delete-outline"
+                    tone="destructive-ink"
+                    class="size-3.5 shrink-0"
+                  />
+                  <Text class="text-sm font-medium text-destructive-ink">
+                    {t("settings.quickTranslate.removeDownload")}
+                  </Text>
+                </Button>
+              </View>
             </View>
+          </If>
+          <If when={openFolderFailed()}>
+            <Text
+              testID="settings-alignment-open-folder-error"
+              role="alert"
+              class="text-xs text-destructive-ink"
+            >
+              {t("settings.quickTranslate.openModelFolderFailed")}
+            </Text>
           </If>
           <If when={alignmentRemovalFailed()}>
             <Text role="alert" class="text-xs text-destructive-ink">

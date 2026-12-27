@@ -95,6 +95,20 @@ impl SentenceAlignmentNative {
         crate::onnx_runtime::load()
     }
 
+    /// Opens the folder holding the offline semantic model in the system file manager.
+    pub fn open_semantic_model_folder() -> bool {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let Some(root) = data_dir() else {
+                log::warn!("There is no data folder for the semantic model.");
+                return false;
+            };
+            crate::app_paths::open_existing_folder_path(&semantic::directory(&root))
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        false
+    }
+
     /// Lists the Windows offline model files without issuing any requests.
     pub fn model_assets() -> Vec<SemanticModelAsset> {
         #[cfg(any(windows, target_os = "macos"))]

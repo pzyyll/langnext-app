@@ -65,12 +65,15 @@ fn logs_folder() -> Option<std::path::PathBuf> {
 }
 
 fn open_existing_folder(path: &str) -> bool {
-    let folder = std::path::PathBuf::from(path.trim());
+    open_existing_folder_path(std::path::Path::new(path.trim()))
+}
+
+pub(crate) fn open_existing_folder_path(folder: &std::path::Path) -> bool {
     if folder.as_os_str().is_empty() || !folder.is_dir() {
         log::warn!("There is no folder to open at `{}`.", folder.display());
         return false;
     }
-    match platform_open_path(&folder) {
+    match platform_open_path(folder) {
         Ok(()) => true,
         Err(error) => {
             log::warn!("Could not open the folder `{}`: {error}", folder.display());

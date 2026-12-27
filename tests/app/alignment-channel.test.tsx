@@ -38,6 +38,8 @@ test("alignment: selecting a channel model stores the choice without confirmatio
 });
 
 test("alignment picker: offline model uses the grouped picker and links to channel models", async () => {
+  let openFolderCalls = 0;
+  let openFolderResult = true;
   const app = await open("./__tests__/quick-translate-harness.tsx", {
     width: 1040,
     height: 720,
@@ -53,7 +55,15 @@ test("alignment picker: offline model uses the grouped picker and links to chann
         }),
       ],
     }),
-    modules: { "langnext-native": { "SentenceAlignmentNative.modelReady": () => true } },
+    modules: {
+      "langnext-native": {
+        "SentenceAlignmentNative.modelReady": () => true,
+        "SentenceAlignmentNative.openSemanticModelFolder": () => {
+          openFolderCalls += 1;
+          return openFolderResult;
+        },
+      },
+    },
   });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-translation");
@@ -64,6 +74,13 @@ test("alignment picker: offline model uses the grouped picker and links to chann
   expect(app.texts()).not.toContain("Processed only on this device");
   await app.waitFor("id:settings-alignment-remove");
   expect(app.shows("id:settings-alignment-choice")).toBe(true);
+  await app.waitFor("id:settings-alignment-open-folder");
+  await app.press("id:settings-alignment-open-folder");
+  await app.waitUntil(() => openFolderCalls === 1);
+  expect(app.shows("id:settings-alignment-open-folder-error")).toBe(false);
+  openFolderResult = false;
+  await app.press("id:settings-alignment-open-folder");
+  await app.waitFor("id:settings-alignment-open-folder-error");
 
   await app.press("id:settings-alignment-choice");
   await app.waitFor("id:settings-alignment-option-local");
