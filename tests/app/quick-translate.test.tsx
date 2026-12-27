@@ -5415,15 +5415,27 @@ test("dictionary window: widens without growing while a short entry loads", asyn
   const popupSize = () => app.window("quick-translate").state()!.contentBounds.size;
   const closed = popupSize();
 
+  const streamWidth = () => app.layout("id:quick-translate-scroll")!.width;
+  const sourceSize = () => app.spanStyle("id:quick-translate-source >> text:focus").fontSize;
+  const initialWidth = streamWidth();
+  const initialSize = sourceSize();
+  expect(initialSize).toBeTruthy();
   delayDrawerLookup = true;
   await app.press("role:button[See dictionary]");
+  expect(streamWidth()).toBeGreaterThanOrEqual(initialWidth - 1);
   await app.waitFor("id:quick-translate-dictionary-drawer-loading");
   await app.waitUntil(() => popupSize().width > closed.width);
   expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
 
+  expect(sourceSize()).toBe(initialSize);
   await app.clock!.runFor(lookupDelay);
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:Concentrate");
+  expect(sourceSize()).toBe(initialSize);
   expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => Math.abs(popupSize().width - closed.width) <= 1);
+  expect(sourceSize()).toBe(initialSize);
 });
 
 test("dictionary window: converges tall preference on shorter entry and fits overflow scroll cleanly", async () => {

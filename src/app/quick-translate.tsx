@@ -297,6 +297,7 @@ function QuickTranslateWindowBody(props: {
       : 0,
   );
   let lastScrollOffset = { x: 0, y: 0 };
+  const drawerReady = signal(false);
   let lastDrawerOpen = false;
   let baseContentWidth = props.controller.openingSize().width;
   let pendingTargetContentWidth: number | null = null;
@@ -385,18 +386,19 @@ function QuickTranslateWindowBody(props: {
         pendingTargetContentWidth = baseContentWidth;
       }
     }
-    // A drawer can lay out against the old window width before the native resize lands.
-    // Wait for both the bounds reply and the stream measurement at the new width.
+    // Keep the drawer out of the old window layout: even one narrow frame can
+    // make the source editor step down its font. Wait for the native resize and layout.
+    const widthTarget = pendingTargetContentWidth;
+    const resizingWidth = widthFitPending();
+    const drawerVisible = drawerOpen && drawerReady();
     const layoutReady =
       !waitingForSplitLayout ||
       Math.abs(
         windowContentWidth() -
           ROOT_BORDER_WIDTH -
-          (drawerOpen ? asideWidthBounds().width : 0) -
+          (drawerVisible ? asideWidthBounds().width : 0) -
           content.width,
       ) <= SPLIT_WIDTH_TOLERANCE;
-    const widthTarget = pendingTargetContentWidth;
-    const resizingWidth = widthFitPending();
     if (widthTarget === null && (resizingWidth || !layoutReady)) return;
 
     const id = ++fitId;
@@ -406,8 +408,13 @@ function QuickTranslateWindowBody(props: {
       pending = false;
       if (widthTarget !== null) {
         pendingTargetContentWidth = null;
+        if (!drawerOpen) drawerReady.set(false);
         props.controller.fitContentWidth(win, widthTarget, id);
         if (widthFitPending() || !layoutReady) return;
+      }
+      if (drawerOpen && !drawerVisible) {
+        drawerReady.set(true);
+        return;
       }
       waitingForSplitLayout = false;
       const height = header + Math.max(content.height + footer, asideHeight) + ROOT_BORDER_HEIGHT;
@@ -604,7 +611,7 @@ function QuickTranslateWindowBody(props: {
             onSourceCompositionChange={(composing) => sourceComposing.set(composing)}
           />
         }
-        drawerOpen={isDrawerOpen()}
+        drawerOpen={isDrawerOpen() && drawerReady()}
         drawerWidth={asideWidthBounds().width}
         maxDrawerWidth={asideWidthBounds().maxWidth}
         onDrawerResize={(width) => preferredAsideWidth.set(width)}
