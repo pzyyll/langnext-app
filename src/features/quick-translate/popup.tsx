@@ -2563,8 +2563,8 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     testID={`quick-translate-card-surface-${cardId()}`}
                     class="min-w-0"
                     classList={{
-                      // Collapsed gray at half opacity, over the card's own background.
-                      "bg-surface-subtle/50":
+                      // Collapsed gray at one quarter opacity, over the card's own background.
+                      "bg-surface-subtle/25":
                         !card().collapsed && cardReorder.dragging() !== cardId(),
                     }}
                   >

@@ -7572,7 +7572,7 @@ test("output surface: collapsed cards share the subtle background with blank scr
   assertUnifiedSurface();
   await app.setColorScheme("light");
 
-  // Expanded output cards wash the collapsed gray at half opacity over the primary background.
+  // Expanded output cards wash the collapsed gray at 25% opacity over the primary background.
   // A collapsed source shares the subtle surface.
   await app.press("id:quick-translate-card-card-1 >> id:quick-translate-collapse");
   await app.press("id:quick-translate-collapse-source");
@@ -7585,7 +7585,7 @@ test("output surface: collapsed cards share the subtle background with blank scr
       panelBg,
     );
     expect(panelBg).toMatch(/^#[0-9a-f]{8}$/);
-    expect(wash).toBe(`${panelBg!.slice(0, 7)}80`);
+    expect(wash).toBe(`${panelBg!.slice(0, 7)}40`);
   };
   assertExpandedWash();
   await app.setColorScheme("dark");
