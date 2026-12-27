@@ -17,15 +17,15 @@ test("sentence highlight native: highlights aligned source range on result hover
   await app.waitFor("id:quick-translate-source");
   await app.waitFor("id:quick-translate-result-text");
 
-  const brandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
-  expect(brandSoft).toBeTruthy();
+  const highlightBg = app.spanStyle("id:ref-highlight").backgroundColor;
+  expect(highlightBg).toBeTruthy();
 
   // Hovering the second result sentence (with surrogate emoji) highlights both result and source spans.
   await app.hover("id:quick-translate-result-text >> text:Bonjour 😀 monde !");
-  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(brandSoft);
+  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(highlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:Hello 😀 world!").backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:First sentence.").backgroundColor,
   ).toBeUndefined();
@@ -43,7 +43,7 @@ test("sentence highlight native: highlights aligned source range on result hover
   await app.hover("id:quick-translate-result-text >> text:Deuxième 😀 ligne.");
   for (const line of ["Second 😀", "line."]) {
     expect(app.spanStyle(`id:quick-translate-source >> text:${line}`).backgroundColor).toEqual(
-      brandSoft,
+      highlightBg,
     );
   }
   expect(
@@ -56,10 +56,10 @@ test("sentence highlight native: highlights aligned source range on result hover
   const draggedSelections = app.texts().find((line) => line.startsWith("selections:"));
   expect(draggedSelections).toBeTruthy();
   await app.hover("id:quick-translate-result-text >> text:Bonjour 😀 monde !");
-  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(brandSoft);
+  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(highlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:Hello 😀 world!").backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
   expect(app.texts().find((line) => line.startsWith("selections:"))).toEqual(draggedSelections);
 
   await app.keyboard.press("mod+c");
@@ -67,24 +67,24 @@ test("sentence highlight native: highlights aligned source range on result hover
   expect(clipAfterDrag).toBeTruthy();
   expect("First sentence.").toContain(clipAfterDrag!);
 
-  // Dark mode switches bg-brand-soft token cleanly on both result and source spans.
+  // Dark mode switches the highlight color cleanly on both result and source spans.
   await app.setColorScheme("dark");
-  await app.waitUntil(() => app.spanStyle("id:ref-brand-soft").backgroundColor !== brandSoft);
-  const darkBrandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
-  expect(darkBrandSoft).toBeTruthy();
-  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(darkBrandSoft);
+  await app.waitUntil(() => app.spanStyle("id:ref-highlight").backgroundColor !== highlightBg);
+  const darkHighlightBg = app.spanStyle("id:ref-highlight").backgroundColor;
+  expect(darkHighlightBg).toBeTruthy();
+  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(darkHighlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:Hello 😀 world!").backgroundColor,
-  ).toEqual(darkBrandSoft);
+  ).toEqual(darkHighlightBg);
   await app.setColorScheme("light");
 
   // Narrow viewport wraps both source and result across lines and keeps highlight synchronized.
   await app.setViewport(220, 640);
   await app.hover("id:quick-translate-result-text >> text:Bonjour 😀 monde !");
-  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(brandSoft);
+  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(highlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:Hello 😀 world!").backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
   expect(app.texts().find((line) => line.startsWith("selections:"))).toEqual(draggedSelections);
   await app.hover("id:outside-gap");
   expect(app.spanStyle("id:result-seg-1").backgroundColor).toBeUndefined();
@@ -115,7 +115,7 @@ test("sentence highlight native: highlights aligned source range on result hover
   const selectionTextBeforeHover = app.texts().find((line) => line.startsWith("selections:"));
   expect(selectionTextBeforeHover).toBeTruthy();
   await app.hover("id:quick-translate-result-text >> text:Bonjour 😀 monde !");
-  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(brandSoft);
+  expect(app.spanStyle("id:result-seg-1").backgroundColor).toEqual(highlightBg);
   await app.hover("id:outside-gap");
   const selectionTextAfterHover = app.texts().find((line) => line.startsWith("selections:"));
   expect(selectionTextAfterHover).toEqual(selectionTextBeforeHover);
@@ -210,17 +210,17 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
   await app.waitFor("id:quick-translate-result-text >> text:const raw = 42;");
   expect(app.texts()).toContain("markdown:seg=5:plain=true:code=true");
 
-  const brandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
-  expect(brandSoft).toBeTruthy();
+  const highlightBg = app.spanStyle("id:ref-highlight").backgroundColor;
+  expect(highlightBg).toBeTruthy();
 
   const segmentBg = (id: string) => app.spanStyle(`id:${id}`).backgroundColor;
 
   // Hovering a non-link fragment highlights plain, bold, italic, link label, and source sentence together.
   await app.hover("id:quick-translate-result-text >> text:First ");
-  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-1")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-3")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1")).toEqual(highlightBg);
+  expect(segmentBg("result-seg-1-frag-1")).toEqual(highlightBg);
+  expect(segmentBg("result-seg-1-frag-3")).toEqual(highlightBg);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(highlightBg);
   expect(segmentBg("result-seg-2")).toBeUndefined();
   expect(app.spanStyle("id:result-seg-1-frag-1").fontWeight).toBeGreaterThanOrEqual(600);
   expect(app.spanStyle("id:result-seg-1-frag-3").italic).toBe(true);
@@ -229,7 +229,7 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
     app.spanStyle(
       "id:quick-translate-source >> text:First sentence has bold italic link details 42.",
     ).backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
   expect(
     app.spanStyle("id:quick-translate-source >> text:Second sentence follows.").backgroundColor,
   ).toBeUndefined();
@@ -237,42 +237,42 @@ test("sentence highlight markdown: aligns formatted spans, preserves links and f
   // Narrow viewport keeps wrapped formatted sentence and source synchronized.
   await app.setViewport(220, 960);
   await app.hover("id:quick-translate-result-text >> text:italic");
-  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1")).toEqual(highlightBg);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(highlightBg);
   expect(
     app.spanStyle(
       "id:quick-translate-source >> text:First sentence has bold italic link details 42.",
     ).backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
   await app.setViewport(viewport.size.width, viewport.size.height);
 
   // Hovering the link fragment highlights the whole sentence, and clicking it still emits onLinkPress.
   await app.hover("id:quick-translate-result-text >> text:link 42 >> nth=0");
-  expect(segmentBg("result-seg-1")).toEqual(brandSoft);
-  expect(segmentBg("result-seg-1-frag-5")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-1")).toEqual(highlightBg);
+  expect(segmentBg("result-seg-1-frag-5")).toEqual(highlightBg);
   await app.press("id:quick-translate-result-text >> text:link 42 >> nth=0");
   expect(app.texts()).toContain("linkPressed:https://example.com");
 
   // Moving to the adjacent sentence switches both result and source highlight.
   await app.hover("id:quick-translate-result-text >> text:Second sentence follows.");
-  expect(segmentBg("result-seg-2")).toEqual(brandSoft);
+  expect(segmentBg("result-seg-2")).toEqual(highlightBg);
   expect(segmentBg("result-seg-1")).toBeUndefined();
   expect(
     app.spanStyle("id:quick-translate-source >> text:Second sentence follows.").backgroundColor,
-  ).toEqual(brandSoft);
+  ).toEqual(highlightBg);
 
   // Heading, list, and table cell align while fenced code block stays plain.
   await app.hover("id:quick-translate-result-text >> text:Summary V1 >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:Summary V1").backgroundColor).toEqual(
-    brandSoft,
+    highlightBg,
   );
   await app.hover("id:quick-translate-result-text >> text:List point A1. >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:List point A1.").backgroundColor).toEqual(
-    brandSoft,
+    highlightBg,
   );
   await app.hover("id:quick-translate-result-text >> text:Table cell B2. >> nth=1");
   expect(app.spanStyle("id:quick-translate-source >> text:Table cell B2.").backgroundColor).toEqual(
-    brandSoft,
+    highlightBg,
   );
 
   await app.hover("id:outside-gap");
@@ -303,11 +303,11 @@ test("sentence highlight markdown: long CJK sentence stays a single inline span 
   await app.press("id:fixture-cjk-markdown");
   await app.waitFor("id:quick-translate-result-text");
 
-  const brandSoft = app.spanStyle("id:ref-brand-soft").backgroundColor;
-  expect(brandSoft).toBeTruthy();
+  const highlightBg = app.spanStyle("id:ref-highlight").backgroundColor;
+  expect(highlightBg).toBeTruthy();
 
   await app.setViewport(260, 960);
   await app.hover(`id:quick-translate-result-text >> text:${cjk} >> nth=1`);
-  expect(app.spanStyle("id:result-seg-0").backgroundColor).toEqual(brandSoft);
+  expect(app.spanStyle("id:result-seg-0").backgroundColor).toEqual(highlightBg);
   expect(app.viewStyle("id:result-seg-0")).toBeNull();
 });

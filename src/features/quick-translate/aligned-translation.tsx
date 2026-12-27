@@ -115,7 +115,7 @@ function buildSegmentFragmentClass(
 ): string {
   const classes = ["hover:opacity-100"];
   if (isActive) {
-    classes.push("bg-brand-soft");
+    classes.push("bg-brand/20");
   } else if (isCode) {
     classes.push("bg-surface-subtle");
   }
@@ -204,7 +204,7 @@ export function AlignedTranslation(props: AlignedTranslationProps) {
                   focusable={false}
                   class={
                     isHighlighted(id, fragment.comparisonId)
-                      ? "bg-brand-soft hover:opacity-100"
+                      ? "bg-brand/20 hover:opacity-100"
                       : id
                         ? "hover:opacity-100"
                         : undefined

@@ -217,7 +217,7 @@ function SentenceHighlightApp() {
         </View>
 
         <Text class="text-sm text-foreground">
-          <Text testID="ref-brand-soft" class="bg-brand-soft">
+          <Text testID="ref-highlight" class="bg-brand/20">
             Reference
           </Text>
         </Text>

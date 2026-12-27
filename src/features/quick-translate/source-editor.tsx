@@ -462,7 +462,7 @@ function SourceEditorInstance(props: SourceEditorInstanceProps) {
               from: mapped.from,
               to: mapped.to,
               kind: "inline",
-              attrs: { class: "bg-brand-soft" },
+              attrs: { class: "bg-brand/20" },
             },
           ]
         : [],
