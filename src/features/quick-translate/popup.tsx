@@ -2559,74 +2559,84 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                       cardReorder.dragging() === cardId(),
                   }}
                 >
-                  <PresetCardRow
-                    card={card}
-                    reorder={{
-                      canReorder: canReorderCards,
-                      canDrag: cardReorder.canDrag,
-                      dragging: () => cardReorder.dragging() === cardId(),
-                      offset: cardReorder.offset(cardId()),
-                      onStart: (event) => cardReorder.start(cardId(), event.origin.y),
-                      onTrack: (pageY) => cardReorder.track(cardId(), pageY),
-                      onEnd: (event) => void cardReorder.end(cardId(), event),
-                      onMoveBy: (delta, refocus) => moveCardBy(cardId(), delta, refocus),
-                      onGripRef: (node) => cardGripNodes.set(cardId(), node),
+                  <View
+                    testID={`quick-translate-card-surface-${cardId()}`}
+                    class="min-w-0"
+                    classList={{
+                      // Collapsed gray at half opacity, over the card's own background.
+                      "bg-surface-subtle/50":
+                        !card().collapsed && cardReorder.dragging() !== cardId(),
                     }}
-                    markdownEnabled={props.markdownEnabled ?? false}
-                    sentenceAlignment={(target) => buildCardSentenceAlignment(card(), target)}
-                    alignmentFailed={() => alignmentFailed(card())}
-                    resultComparison={() => buildResultComparison(card())}
-                    presets={props.session.enabledPresets}
-                    presetItems={props.session.presetItems}
-                    onOverlayOpenChange={(menuId, open) => {
-                      const next = { ...cardOverlays() };
-                      if (open) next[menuId] = true;
-                      else delete next[menuId];
-                      cardOverlays.set(next);
-                      props.session.notifyOverlayOpenChange(menuId, open);
-                    }}
-                    onSelectPreset={(targetId, presetId) =>
-                      props.session.handleSelectCardPreset(targetId, presetId)
-                    }
-                    onSelectTemplate={(targetId, templateId) =>
-                      props.session.handleSelectCardTemplate(targetId, templateId)
-                    }
-                    onToggleCollapse={(targetId) => props.session.handleToggleCollapse(targetId)}
-                    onRemove={(targetId) => props.session.handleRemoveCard(targetId)}
-                    onRetry={(id) => props.session.handleRetryCard(id)}
-                    onCopy={(id) => props.session.handleCopyCard(id)}
-                    ankiEnabled={props.session.ankiEnabled}
-                    ankiDestination={props.session.ankiDestination}
-                    onAddToAnki={(id) => props.session.handleAddToAnki(id)}
-                    onBackTranslate={(id) => props.session.handleBackTranslate(id)}
-                    onCloseBackTranslation={(id) => props.session.handleCloseBackTranslation(id)}
-                    onRetryBackTranslation={(id) => props.session.handleRetryBackTranslation(id)}
-                    onCopyBackTranslation={(id) => props.session.handleCopyBackTranslation(id)}
-                    speakState={() => speechControl({ kind: "result", cardId: card().id })}
-                    speakError={() => resultSpeechError(card().id)}
-                    onSpeak={() => toggleSpeech({ kind: "result", cardId: card().id })}
-                    backTranslationSpeakState={() =>
-                      speechControl({ kind: "back-translation", cardId: card().id })
-                    }
-                    backTranslationSpeakError={() => backTranslationSpeechError(card().id)}
-                    onSpeakBackTranslation={() =>
-                      toggleSpeech({ kind: "back-translation", cardId: card().id })
-                    }
-                    onResultSelectionChange={(event, fullText, lang) => {
-                      selection.handleSelection("result", event, {
-                        fullText,
-                        sourceLanguage: lang ?? props.session.targetLanguage(),
-                      });
-                    }}
-                    onBackTranslationSelectionChange={(event, fullText, lang) => {
-                      selection.handleSelection("back-translation", event, {
-                        fullText,
-                        sourceLanguage: lang,
-                      });
-                    }}
-                    selectionMenu={selection.selectionMenu()}
-                    windowVisible={props.windowVisible}
-                  />
+                  >
+                    <PresetCardRow
+                      card={card}
+                      reorder={{
+                        canReorder: canReorderCards,
+                        canDrag: cardReorder.canDrag,
+                        dragging: () => cardReorder.dragging() === cardId(),
+                        offset: cardReorder.offset(cardId()),
+                        onStart: (event) => cardReorder.start(cardId(), event.origin.y),
+                        onTrack: (pageY) => cardReorder.track(cardId(), pageY),
+                        onEnd: (event) => void cardReorder.end(cardId(), event),
+                        onMoveBy: (delta, refocus) => moveCardBy(cardId(), delta, refocus),
+                        onGripRef: (node) => cardGripNodes.set(cardId(), node),
+                      }}
+                      markdownEnabled={props.markdownEnabled ?? false}
+                      sentenceAlignment={(target) => buildCardSentenceAlignment(card(), target)}
+                      alignmentFailed={() => alignmentFailed(card())}
+                      resultComparison={() => buildResultComparison(card())}
+                      presets={props.session.enabledPresets}
+                      presetItems={props.session.presetItems}
+                      onOverlayOpenChange={(menuId, open) => {
+                        const next = { ...cardOverlays() };
+                        if (open) next[menuId] = true;
+                        else delete next[menuId];
+                        cardOverlays.set(next);
+                        props.session.notifyOverlayOpenChange(menuId, open);
+                      }}
+                      onSelectPreset={(targetId, presetId) =>
+                        props.session.handleSelectCardPreset(targetId, presetId)
+                      }
+                      onSelectTemplate={(targetId, templateId) =>
+                        props.session.handleSelectCardTemplate(targetId, templateId)
+                      }
+                      onToggleCollapse={(targetId) => props.session.handleToggleCollapse(targetId)}
+                      onRemove={(targetId) => props.session.handleRemoveCard(targetId)}
+                      onRetry={(id) => props.session.handleRetryCard(id)}
+                      onCopy={(id) => props.session.handleCopyCard(id)}
+                      ankiEnabled={props.session.ankiEnabled}
+                      ankiDestination={props.session.ankiDestination}
+                      onAddToAnki={(id) => props.session.handleAddToAnki(id)}
+                      onBackTranslate={(id) => props.session.handleBackTranslate(id)}
+                      onCloseBackTranslation={(id) => props.session.handleCloseBackTranslation(id)}
+                      onRetryBackTranslation={(id) => props.session.handleRetryBackTranslation(id)}
+                      onCopyBackTranslation={(id) => props.session.handleCopyBackTranslation(id)}
+                      speakState={() => speechControl({ kind: "result", cardId: card().id })}
+                      speakError={() => resultSpeechError(card().id)}
+                      onSpeak={() => toggleSpeech({ kind: "result", cardId: card().id })}
+                      backTranslationSpeakState={() =>
+                        speechControl({ kind: "back-translation", cardId: card().id })
+                      }
+                      backTranslationSpeakError={() => backTranslationSpeechError(card().id)}
+                      onSpeakBackTranslation={() =>
+                        toggleSpeech({ kind: "back-translation", cardId: card().id })
+                      }
+                      onResultSelectionChange={(event, fullText, lang) => {
+                        selection.handleSelection("result", event, {
+                          fullText,
+                          sourceLanguage: lang ?? props.session.targetLanguage(),
+                        });
+                      }}
+                      onBackTranslationSelectionChange={(event, fullText, lang) => {
+                        selection.handleSelection("back-translation", event, {
+                          fullText,
+                          sourceLanguage: lang,
+                        });
+                      }}
+                      selectionMenu={selection.selectionMenu()}
+                      windowVisible={props.windowVisible}
+                    />
+                  </View>
                 </View>
               );
             }}

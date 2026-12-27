@@ -7572,11 +7572,22 @@ test("output surface: collapsed cards share the subtle background with blank scr
   assertUnifiedSurface();
   await app.setColorScheme("light");
 
-  // Expanded cards use the primary background, and a collapsed source shares the subtle surface.
+  // Expanded output cards wash the collapsed gray at half opacity over the primary background.
+  // A collapsed source shares the subtle surface.
   await app.press("id:quick-translate-card-card-1 >> id:quick-translate-collapse");
   await app.press("id:quick-translate-collapse-source");
   await app.waitFor("id:quick-translate-source-preview");
-  const panelBg = app.viewStyle("id:quick-translate-stream-panel")?.backgroundColor;
-  expect(app.viewStyle("id:quick-translate-source-section")?.backgroundColor).toBe(panelBg);
-  expect(app.viewStyle("id:quick-translate-card-frame-card-1")?.backgroundColor).not.toBe(panelBg);
+  const assertExpandedWash = () => {
+    const panelBg = app.viewStyle("id:quick-translate-stream-panel")?.backgroundColor;
+    const wash = app.viewStyle("id:quick-translate-card-surface-card-1")?.backgroundColor;
+    expect(app.viewStyle("id:quick-translate-source-section")?.backgroundColor).toBe(panelBg);
+    expect(app.viewStyle("id:quick-translate-card-frame-card-1")?.backgroundColor).not.toBe(
+      panelBg,
+    );
+    expect(panelBg).toMatch(/^#[0-9a-f]{8}$/);
+    expect(wash).toBe(`${panelBg!.slice(0, 7)}80`);
+  };
+  assertExpandedWash();
+  await app.setColorScheme("dark");
+  assertExpandedWash();
 });
