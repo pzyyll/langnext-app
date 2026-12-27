@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.0](https://github.com/pzyyll/langnext-app/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+
+### Features
+
+* **alignment:** add button to open offline model folder ([0637ab4](https://github.com/pzyyll/langnext-app/commit/0637ab43bcfa2988e4edd2d5ee8ec4ad78a02b1d))
+* **alignment:** refine semantic model picker and embedding API label ([b9791ab](https://github.com/pzyyll/langnext-app/commit/b9791ab103a1dc35e0aa072c7f8a5b7ebfcb8d60))
+* **alignment:** support embedding models from OpenAI-compatible channels ([a18d63c](https://github.com/pzyyll/langnext-app/commit/a18d63cf8537e7a47d5fcf376cef9db6cd8793ac))
+* **quick-translate:** add undo and redo to the source editor ([3000503](https://github.com/pzyyll/langnext-app/commit/30005034ac6a7f428427399ae7a6faa33f7454e0))
+* **quick-translate:** animate output card toggles between plus and minus ([f0709a4](https://github.com/pzyyll/langnext-app/commit/f0709a414c98248afd4f70c0138fb02609c074c3))
+* **ui:** tint toast surfaces and show distinct status icons ([8627bf7](https://github.com/pzyyll/langnext-app/commit/8627bf73adf79299df36b0d0d314f1c1c7324808))
+
+
+### Bug Fixes
+
+* **alignment:** open model folders with Explorer and toast failures ([ed49ce2](https://github.com/pzyyll/langnext-app/commit/ed49ce23c65802a055edc2c026c18881b694c088))
+* **alignment:** select channel models without a confirmation dialog ([1fee89f](https://github.com/pzyyll/langnext-app/commit/1fee89f20af63fdbc9c34f38aa80ffab96e0fc36))
+* **models:** keep capability icons and options for embedding models ([64edc46](https://github.com/pzyyll/langnext-app/commit/64edc46b4385c97438a70b02b439b5192cd368da))
+* **quick-translate:** keep source caret after toggling result cards ([3133df8](https://github.com/pzyyll/langnext-app/commit/3133df8b8b31938d43fb9b07aafdf03d503eda05))
+* **quick-translate:** preserve the rich editor session across source collapse ([1857f0a](https://github.com/pzyyll/langnext-app/commit/1857f0a1eab242de8490cd17c161f34fd7a55359))
+* **quick-translate:** refocus source after reopening from preview ([dcbfa78](https://github.com/pzyyll/langnext-app/commit/dcbfa78a6ab9153a47b8297834c57e55a9e333e3))
+* **quick-translate:** restore native autofocus when reopening source ([97a7930](https://github.com/pzyyll/langnext-app/commit/97a7930ab5fc903e8f710bd78ed2128b6ebcba40))
+* **quick-translate:** reveal the previous dictionary tab when scrolling back ([7b7bd84](https://github.com/pzyyll/langnext-app/commit/7b7bd84484a8730eab851cb74d098094eb811d34))
+* **quick-translate:** strengthen sentence alignment highlight ([afcd41e](https://github.com/pzyyll/langnext-app/commit/afcd41eef3d5183264e9dd144fb22a6a33d682ad))
+* **quick-translate:** use info tint for sentence alignment highlight ([ea3fe76](https://github.com/pzyyll/langnext-app/commit/ea3fe7644d98742c56a9bc4f5657bd6f8b1e136f))
+* **quick-translate:** use inline notices for result-card errors ([bfe5a33](https://github.com/pzyyll/langnext-app/commit/bfe5a339a6eb1d9956c836c77beaaeaaf072debb))
+
 ## [0.7.0](https://github.com/pzyyll/langnext-app/compare/v0.6.1...v0.7.0) (2026-12-26)
 
 ### Improvements
