@@ -5482,11 +5482,31 @@ test("PaddleOCR settings: adds unconfigured on Windows, downloads with progress,
   await app.waitFor("id:settings-paddle-download");
   expect(app.texts()).toContain("0.3 MB");
 
-  // Start transfer and observe byte progress + Cancel before cancelling.
+  // Start transfer and observe the bordered status band: byte count and percent
+  // above a thin bar, with Cancel in the trailing lane.
   await app.press("id:settings-paddle-download");
   await app.waitFor("id:settings-paddle-download-progress-bar");
   await app.waitFor("id:settings-paddle-cancel");
+  await app.waitFor("id:settings-paddle-download-percent");
+  await app.waitFor("id:settings-paddle-status");
   expect(app.texts()).toContain("0.1 / 0.3 MB");
+  expect(app.texts()).toContain("33%");
+  expect(app.shows("id:settings-paddle-model-size")).toBe(false);
+  const statusLayout = app.layout("id:settings-paddle-status")!;
+  const bytesLayout = app.layout("id:settings-paddle-download-progress")!;
+  const percentLayout = app.layout("id:settings-paddle-download-percent")!;
+  const barLayout = app.layout("id:settings-paddle-download-progress-bar")!;
+  const cancelLayout = app.layout("id:settings-paddle-cancel")!;
+  expect(bytesLayout.y + bytesLayout.height).toBeLessThanOrEqual(barLayout.y);
+  expect(percentLayout.y + percentLayout.height).toBeLessThanOrEqual(barLayout.y);
+  expect(percentLayout.x).toBeGreaterThanOrEqual(bytesLayout.x + bytesLayout.width);
+  expect(barLayout.y).toBeGreaterThanOrEqual(statusLayout.y);
+  expect(barLayout.y + barLayout.height).toBeLessThanOrEqual(statusLayout.y + statusLayout.height);
+  expect(cancelLayout.x).toBeGreaterThanOrEqual(barLayout.x + barLayout.width);
+  expect(cancelLayout.y).toBeGreaterThanOrEqual(statusLayout.y);
+  expect(cancelLayout.y + cancelLayout.height).toBeLessThanOrEqual(
+    statusLayout.y + statusLayout.height,
+  );
 
   await app.press("id:settings-paddle-cancel");
   await app.waitFor("id:settings-paddle-download");
@@ -5707,6 +5727,94 @@ test("PaddleOCR settings: retry recovery, re-add offline reuse, save error retry
   await leaveApp.press("id:settings-ocr-breadcrumb-root");
   await leaveApp.waitUntil(() => cleanCount > blockedCleanBefore);
   expect(installed).toBe(false);
+});
+
+test("PaddleOCR settings: downloaded model offers open folder and remove download in the ready band", async () => {
+  let installed = true;
+  let folderOpens = true;
+  let openFolderCalls = 0;
+  let removeCalls = 0;
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    platform: "windows",
+    storage: {
+      "settings.language": "en",
+      [OCR_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        order: ["paddle"],
+        channels: {
+          paddle: {
+            enabled: true,
+            configured: true,
+            config: { modelRevision: PADDLE_OCR_MODEL_REVISION },
+            credentialRef: null,
+          },
+        },
+      }),
+    },
+    modules: {
+      "langnext-native": {
+        "PaddleOcrNative.modelAssets": () => PADDLE_PINNED_ASSETS,
+        "PaddleOcrNative.modelReady": async () => installed,
+        "PaddleOcrNative.openModelFolder": () => {
+          openFolderCalls += 1;
+          return folderOpens;
+        },
+        "PaddleOcrNative.removeModel": async () => {
+          removeCalls += 1;
+          installed = false;
+        },
+      },
+    },
+  });
+
+  await app.press("id:nav-integrations");
+  await app.press("id:integrations-nav-ocr");
+  await app.waitFor("id:settings-ocr-open-paddle");
+  await app.press("id:settings-ocr-open-paddle");
+  await app.waitFor("id:settings-paddle-ready-badge");
+  await app.waitFor("id:settings-paddle-open-folder");
+  await app.waitFor("id:settings-paddle-remove");
+  await app.waitFor("id:settings-paddle-status");
+  expect(app.texts()).toContain("PP-OCRv6 Small");
+  expect(app.texts()).toContain("31.1 MB");
+  expect(app.shows("id:settings-paddle-model-size")).toBe(true);
+
+  // The ready band groups the badge and size on the left, with Open folder and
+  // Remove download trailing at the right edge.
+  const statusLayout = app.layout("id:settings-paddle-status")!;
+  const badgeLayout = app.layout("id:settings-paddle-ready-badge")!;
+  const sizeLayout = app.layout("id:settings-paddle-model-size")!;
+  const openLayout = app.layout("id:settings-paddle-open-folder")!;
+  const removeLayout = app.layout("id:settings-paddle-remove")!;
+  for (const layout of [badgeLayout, sizeLayout, openLayout, removeLayout]) {
+    expect(layout.y).toBeGreaterThanOrEqual(statusLayout.y);
+    expect(layout.y + layout.height).toBeLessThanOrEqual(statusLayout.y + statusLayout.height);
+  }
+  expect(sizeLayout.x).toBeGreaterThanOrEqual(badgeLayout.x + badgeLayout.width);
+  expect(openLayout.x).toBeGreaterThanOrEqual(sizeLayout.x + sizeLayout.width);
+  expect(removeLayout.x).toBeGreaterThanOrEqual(openLayout.x + openLayout.width);
+
+  await app.press("id:settings-paddle-open-folder");
+  await app.waitUntil(() => openFolderCalls === 1);
+  folderOpens = false;
+  await app.press("id:settings-paddle-open-folder");
+  await app.waitUntil(() => app.texts().includes("Could not open the model folder."));
+
+  // Removing asks for confirmation, deletes the download, and leaves the channel unconfigured.
+  await app.press("id:settings-paddle-remove");
+  await app.waitFor("id:settings-paddle-remove-dialog");
+  await app.press("id:settings-paddle-remove-confirm");
+  await app.waitUntil(() => removeCalls === 1);
+  await app.waitFor("id:settings-paddle-download");
+  expect(app.shows("id:settings-paddle-status")).toBe(false);
+  expect(app.shows("id:settings-paddle-ready-badge")).toBe(false);
+  expect(app.shows("id:settings-paddle-open-folder")).toBe(false);
+  expect(app.shows("id:settings-paddle-remove")).toBe(false);
+  const stored = JSON.parse(app.storage()[OCR_STORAGE_KEY]!);
+  expect(stored.channels.paddle.config.modelRevision).toBeNull();
+  expect(stored.channels.paddle.configured).toBe(false);
+  expect(stored.channels.paddle.enabled).toBe(false);
 });
 
 test("PaddleOCR settings: hides download where ONNX Runtime is missing and localizes copy in zh-CN", async () => {

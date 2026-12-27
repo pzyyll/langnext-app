@@ -14,6 +14,8 @@ export interface PaddleOcrNativePort {
   finishModelAsset: (id: number) => Promise<void>;
   publishModelDownload: () => Promise<void>;
   cleanModelDownload: () => Promise<void>;
+  openModelFolder: () => boolean;
+  removeModel: () => Promise<void>;
   recognize: (png: Uint8Array) => Promise<PaddleOcrResult>;
 }
 

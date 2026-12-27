@@ -237,6 +237,34 @@ impl PaddleOcrNative {
         }
     }
 
+    /// Releases the local runtime and removes the downloaded PP-OCRv6 Small model files.
+    pub async fn remove_model() -> Result<(), String> {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            paddle_worker(|root| {
+                platform::clear_cached_runtime();
+                installer::remove_installed(root)
+            })
+            .await?
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        Ok(())
+    }
+
+    /// Opens the folder holding the downloaded PP-OCRv6 Small model in the system file manager.
+    pub fn open_model_folder() -> bool {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let Some(root) = data_dir() else {
+                log::warn!("There is no data folder for the PaddleOCR model.");
+                return false;
+            };
+            crate::app_paths::open_existing_folder_path(&installer::published_dir(&root))
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        false
+    }
+
     /// Recognizes text from a PNG screenshot using the installed local model.
     pub async fn recognize(png: Vec<u8>) -> PaddleOcrResult {
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -336,6 +364,21 @@ pub mod installer {
         if staging.exists() {
             let _ = fs::remove_dir_all(&staging);
         }
+    }
+
+    /// Deletes the published revision and any staged leftovers; a missing install is already removed.
+    pub fn remove_installed(root: &Path) -> Result<(), String> {
+        let published = published_dir(root);
+        match fs::remove_dir_all(&published) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => {
+                log::warn!("Could not remove PaddleOCR model directory: {error}");
+                return Err("Could not remove the PaddleOCR model.".into());
+            }
+        }
+        clean_staging(root);
+        Ok(())
     }
 }
 

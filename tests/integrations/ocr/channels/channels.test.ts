@@ -602,6 +602,8 @@ function fakePaddleNative(overrides: Partial<PaddleOcrNativePort> = {}): PaddleO
     finishModelAsset: async () => {},
     publishModelDownload: async () => {},
     cleanModelDownload: async () => {},
+    openModelFolder: () => true,
+    removeModel: async () => {},
     recognize: async () => ({ status: "recognized", text: "Local OCR line" }),
     ...overrides,
   };

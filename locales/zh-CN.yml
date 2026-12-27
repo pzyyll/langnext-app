@@ -502,8 +502,16 @@ settings:
     paddleReadyBadge: 就绪
     paddleDownload: 下载模型
     paddleUseInstalled: 使用已安装模型
+    paddleOpenFolder: 打开文件夹
+    paddleOpenFolderFailed: 无法打开模型文件夹。
+    paddleRemoveDownload: 移除下载
+    paddleRemoveTitle: 移除已下载的模型？
+    paddleRemoveDescription: 移除后 PaddleOCR 将关闭，再次使用前需重新下载模型。
+    paddleRemoveConfirm: 移除
+    paddleRemoveFailed: 无法移除模型，请重试。
     paddleCancel: 取消
     paddleRetry: 重试
+    paddleConnecting: 正在连接…
     paddleDownloading: "%{downloaded} / %{total} MB"
     paddleDownloadError: 无法下载模型，请重试。
     configured: 已配置

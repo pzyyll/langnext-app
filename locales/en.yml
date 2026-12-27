@@ -502,8 +502,16 @@ settings:
     paddleReadyBadge: Ready
     paddleDownload: Download model
     paddleUseInstalled: Use installed model
+    paddleOpenFolder: Open folder
+    paddleOpenFolderFailed: Could not open the model folder.
+    paddleRemoveDownload: Remove download
+    paddleRemoveTitle: Remove the downloaded model?
+    paddleRemoveDescription: PaddleOCR turns off until you download the model again.
+    paddleRemoveConfirm: Remove
+    paddleRemoveFailed: Could not remove the model. Try again.
     paddleCancel: Cancel
     paddleRetry: Retry
+    paddleConnecting: Connecting…
     paddleDownloading: "%{downloaded} / %{total} MB"
     paddleDownloadError: Could not download the model. Try again.
     configured: Configured

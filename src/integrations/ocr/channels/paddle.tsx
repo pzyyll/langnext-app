@@ -3,7 +3,10 @@ import { t, type TranslationKey } from "nsh/i18n";
 import paddleIcon from "../../../../assets/icons/paddlepaddle.svg";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { ConfirmDialog } from "../../../components/ui/dialog";
+import { Icon } from "../../../components/ui/icon";
 import { Progress } from "../../../components/ui/progress";
+import { toast } from "../../../components/ui/toast";
 import type {
   CapabilityChannelDefinition,
   ChannelSettingsProps,
@@ -98,8 +101,24 @@ export function createPaddleOcrChannel(
     const windows = () => supported() && runtime() === true;
     const configured = () => isPaddleOcrConfigured(props.savedBinding.config);
     const status = () => model.status();
+    const downloading = () => windows() && status() === "downloading";
+    const connecting = () => downloading() && model.downloadedBytes() === 0;
+    // Download and ready status bands carry the size, so the name row omits it there.
+    const showRowSize = () =>
+      status() !== "downloading" && status() !== "ready" && model.totalBytes() > 0;
+    const progressBytesLabel = () => {
+      const total = model.totalBytes();
+      if (connecting() || total <= 0) return t("settings.ocr.paddleConnecting");
+      return t("settings.ocr.paddleDownloading", {
+        downloaded: formatModelMegabytes(model.downloadedBytes()),
+        total: formatModelMegabytes(total),
+      });
+    };
     const committing = signal(false);
-    const actionDisabled = () => props.disabled || committing();
+    const removing = signal(false);
+    const removeFailed = signal(false);
+    const removeDialogOpen = signal(false);
+    const actionDisabled = () => props.disabled || committing() || removing();
 
     let mounted = true;
     let downloadNode: ViewRef | null = null;
@@ -133,6 +152,34 @@ export function createPaddleOcrChannel(
       }
     }
 
+    async function openModelFolder() {
+      let opened = false;
+      try {
+        opened = await native.openModelFolder();
+      } catch {
+        opened = false;
+      }
+      if (!opened) toast.error(t("settings.ocr.paddleOpenFolderFailed"));
+    }
+
+    async function handleRemove() {
+      if (removing()) return;
+      removing.set(true);
+      removeFailed.set(false);
+      try {
+        const saved = await props.onChange({ modelRevision: null });
+        if (!mounted || saved === false) return;
+        await native.removeModel();
+        if (!mounted) return;
+        await model.checkInstalled();
+      } catch (error) {
+        if (mounted) removeFailed.set(true);
+        log.warn("Could not remove the downloaded PaddleOCR model.", error);
+      } finally {
+        if (mounted) removing.set(false);
+      }
+    }
+
     async function handleDownload() {
       queueMicrotask(() => {
         if (cancelNode) setAccessibilityFocus(cancelNode);
@@ -158,117 +205,218 @@ export function createPaddleOcrChannel(
     }
 
     return (
-      <View class="gap-3">
-        <View
-          class={props.compact ? "gap-2" : "flex-row flex-wrap items-center justify-between gap-3"}
-        >
-          <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
-            <Text class="text-sm font-medium text-foreground">
-              {t("settings.ocr.paddleModelName")}
-            </Text>
-            <Text class="text-xs text-muted-foreground">
-              {t("settings.ocr.paddleSize", { mb: formatModelMegabytes(model.totalBytes()) })}
-            </Text>
+      <>
+        <View class="gap-3">
+          <View
+            class={
+              props.compact ? "gap-2" : "flex-row flex-wrap items-center justify-between gap-3"
+            }
+          >
+            <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
+              <Text class="text-sm font-medium text-foreground">
+                {t("settings.ocr.paddleModelName")}
+              </Text>
+              <If when={showRowSize()}>
+                <Text
+                  testID="settings-paddle-model-size"
+                  class="text-xs text-muted-foreground tabular-nums"
+                >
+                  {t("settings.ocr.paddleSize", { mb: formatModelMegabytes(model.totalBytes()) })}
+                </Text>
+              </If>
+            </View>
+
+            <View class="flex-row flex-wrap items-center gap-2">
+              <If when={windows() && status() === "missing"}>
+                <Button
+                  ref={(node) => {
+                    downloadNode = node;
+                  }}
+                  testID="settings-paddle-download"
+                  variant="primary"
+                  size="sm"
+                  disabled={actionDisabled()}
+                  label={t("settings.ocr.paddleDownload")}
+                  onPress={() => void handleDownload()}
+                />
+              </If>
+            </View>
           </View>
 
-          <View class="flex-row flex-wrap items-center gap-2">
-            <If when={windows() && status() === "ready"}>
-              <Badge
-                testID="settings-paddle-ready-badge"
-                tone="success"
-                label={t("settings.ocr.paddleReadyBadge")}
-              />
-            </If>
-            <If when={windows() && status() === "ready" && !configured()}>
-              <Button
-                testID="settings-paddle-use-installed"
-                variant="primary"
-                size="sm"
-                disabled={actionDisabled()}
-                label={t("settings.ocr.paddleUseInstalled")}
-                onPress={() => void commitInstalledRevision()}
-              />
-            </If>
-            <If when={windows() && status() === "missing"}>
+          <If when={windows() && status() === "ready"}>
+            <View
+              testID="settings-paddle-status"
+              class="flex-row items-center justify-between gap-3 rounded-lg border border-border bg-surface-subtle px-3.5 py-2.5"
+            >
+              <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
+                <Badge
+                  testID="settings-paddle-ready-badge"
+                  tone="success"
+                  icon="mdi:check"
+                  label={t("settings.ocr.paddleReadyBadge")}
+                />
+                <Text
+                  testID="settings-paddle-model-size"
+                  class="text-xs text-muted-foreground tabular-nums"
+                >
+                  {t("settings.ocr.paddleSize", { mb: formatModelMegabytes(model.totalBytes()) })}
+                </Text>
+              </View>
+              <View class="shrink-0 flex-row items-center gap-1">
+                <If when={!configured() && !removing()}>
+                  <Button
+                    testID="settings-paddle-use-installed"
+                    variant="primary"
+                    size="sm"
+                    class="shrink-0"
+                    disabled={actionDisabled()}
+                    label={t("settings.ocr.paddleUseInstalled")}
+                    onPress={() => void commitInstalledRevision()}
+                  />
+                </If>
+                <Button
+                  testID="settings-paddle-open-folder"
+                  variant="ghost"
+                  size="sm"
+                  class="shrink-0"
+                  accessibilityLabel={t("settings.ocr.paddleOpenFolder")}
+                  onPress={() => void openModelFolder()}
+                >
+                  <Icon name="mdi:folder-outline" tone="foreground" class="size-3.5 shrink-0" />
+                  <Text class="text-sm font-medium text-foreground">
+                    {t("settings.ocr.paddleOpenFolder")}
+                  </Text>
+                </Button>
+                <Button
+                  testID="settings-paddle-remove"
+                  variant="destructive-ghost"
+                  size="sm"
+                  class="shrink-0"
+                  disabled={actionDisabled()}
+                  accessibilityLabel={t("settings.ocr.paddleRemoveDownload")}
+                  onPress={() => removeDialogOpen.set(true)}
+                >
+                  <Icon
+                    name="mdi:delete-outline"
+                    tone="destructive-ink"
+                    class="size-3.5 shrink-0"
+                  />
+                  <Text class="text-sm font-medium text-destructive-ink">
+                    {t("settings.ocr.paddleRemoveDownload")}
+                  </Text>
+                </Button>
+              </View>
+            </View>
+          </If>
+
+          <If when={removeFailed()}>
+            <Text
+              testID="settings-paddle-remove-error"
+              role="alert"
+              class="text-xs text-destructive-ink"
+            >
+              {t("settings.ocr.paddleRemoveFailed")}
+            </Text>
+          </If>
+
+          <If when={downloading()}>
+            <View
+              testID="settings-paddle-status"
+              class="flex-row items-center justify-between gap-3 rounded-lg border border-border bg-surface-subtle px-3.5 py-2.5"
+            >
+              <View class="min-w-0 flex-1 gap-1.5">
+                <View class="flex-row items-center justify-between gap-3">
+                  <Text
+                    testID="settings-paddle-download-progress"
+                    class="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums"
+                  >
+                    {progressBytesLabel()}
+                  </Text>
+                  <If when={!connecting()}>
+                    <Text
+                      testID="settings-paddle-download-percent"
+                      class="shrink-0 text-xs font-semibold text-card-foreground tabular-nums"
+                    >
+                      {`${model.progress()}%`}
+                    </Text>
+                  </If>
+                </View>
+                <Progress
+                  testID="settings-paddle-download-progress-bar"
+                  size="sm"
+                  value={model.progress()}
+                  indeterminate={connecting()}
+                  accessibilityLabel={t("settings.ocr.paddleModelName")}
+                />
+              </View>
               <Button
                 ref={(node) => {
-                  downloadNode = node;
+                  cancelNode = node;
                 }}
-                testID="settings-paddle-download"
-                variant="primary"
+                testID="settings-paddle-cancel"
+                variant="outline"
+                size="sm"
+                class="shrink-0"
+                disabled={committing()}
+                label={t("settings.ocr.paddleCancel")}
+                onPress={handleCancel}
+              />
+            </View>
+          </If>
+
+          <If when={windows() && status() === "missing" && configured()}>
+            <Text
+              testID="settings-paddle-recovery"
+              role="alert"
+              class="text-sm text-destructive-ink"
+            >
+              {t("settings.ocr.paddleRecovery")}
+            </Text>
+          </If>
+
+          <If when={windows() && status() === "error"}>
+            <View class="flex-row items-center justify-between gap-3">
+              <Text
+                testID="settings-paddle-download-error"
+                role="alert"
+                class="min-w-0 flex-1 text-sm text-destructive-ink"
+              >
+                {t("settings.ocr.paddleDownloadError")}
+              </Text>
+              <Button
+                ref={(node) => {
+                  retryNode = node;
+                }}
+                testID="settings-paddle-retry"
+                variant="outline"
                 size="sm"
                 disabled={actionDisabled()}
-                label={t("settings.ocr.paddleDownload")}
+                label={t("settings.ocr.paddleRetry")}
                 onPress={() => void handleDownload()}
               />
-            </If>
-          </View>
-        </View>
-
-        <If when={windows() && status() === "downloading"}>
-          <View class="flex-row items-center gap-3">
-            <View class="min-w-0 flex-1">
-              <Progress testID="settings-paddle-download-progress-bar" value={model.progress()}>
-                <Text
-                  testID="settings-paddle-download-progress"
-                  class="text-xs text-muted-foreground"
-                >
-                  {t("settings.ocr.paddleDownloading", {
-                    downloaded: formatModelMegabytes(model.downloadedBytes()),
-                    total: formatModelMegabytes(model.totalBytes()),
-                  })}
-                </Text>
-              </Progress>
             </View>
-            <Button
-              ref={(node) => {
-                cancelNode = node;
-              }}
-              testID="settings-paddle-cancel"
-              variant="outline"
-              size="sm"
-              disabled={committing()}
-              label={t("settings.ocr.paddleCancel")}
-              onPress={handleCancel}
-            />
-          </View>
-        </If>
+          </If>
 
-        <If when={windows() && status() === "missing" && configured()}>
-          <Text testID="settings-paddle-recovery" role="alert" class="text-sm text-destructive-ink">
-            {t("settings.ocr.paddleRecovery")}
-          </Text>
-        </If>
-
-        <If when={windows() && status() === "error"}>
-          <View class="flex-row items-center justify-between gap-3">
-            <Text
-              testID="settings-paddle-download-error"
-              role="alert"
-              class="min-w-0 flex-1 text-sm text-destructive-ink"
-            >
-              {t("settings.ocr.paddleDownloadError")}
+          <If when={!windows()}>
+            <Text testID="settings-paddle-unsupported" class="text-sm text-muted-foreground">
+              {t("ocr.failure.paddleUnsupported")}
             </Text>
-            <Button
-              ref={(node) => {
-                retryNode = node;
-              }}
-              testID="settings-paddle-retry"
-              variant="outline"
-              size="sm"
-              disabled={actionDisabled()}
-              label={t("settings.ocr.paddleRetry")}
-              onPress={() => void handleDownload()}
-            />
-          </View>
-        </If>
-
-        <If when={!windows()}>
-          <Text testID="settings-paddle-unsupported" class="text-sm text-muted-foreground">
-            {t("ocr.failure.paddleUnsupported")}
-          </Text>
-        </If>
-      </View>
+          </If>
+        </View>
+        <ConfirmDialog
+          testID="settings-paddle-remove-dialog"
+          open={removeDialogOpen()}
+          title={t("settings.ocr.paddleRemoveTitle")}
+          description={t("settings.ocr.paddleRemoveDescription")}
+          confirmLabel={t("settings.ocr.paddleRemoveConfirm")}
+          confirmTestID="settings-paddle-remove-confirm"
+          onOpenChange={(open) => removeDialogOpen.set(open)}
+          onConfirm={() => {
+            removeDialogOpen.set(false);
+            void handleRemove();
+          }}
+        />
+      </>
     );
   }
 

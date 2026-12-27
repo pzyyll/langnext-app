@@ -220,4 +220,13 @@ fn paddle_ocr_install_manifest_and_staged_lifecycle() {
     corrupted[0] ^= 0xFF;
     std::fs::write(published.join("det.onnx"), corrupted).unwrap();
     assert!(!installer::ready(root, &specs));
+
+    // Removing the download deletes the published revision and staging leftovers; repeating it is safe.
+    installer::append_chunk(root, &specs, 0, 0, &one[..4]).unwrap();
+    assert!(installer::staging_dir(root).exists());
+    installer::remove_installed(root).unwrap();
+    assert!(!installer::ready(root, &specs));
+    assert!(!published.exists());
+    assert!(!installer::staging_dir(root).exists());
+    installer::remove_installed(root).unwrap();
 }
