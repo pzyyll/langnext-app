@@ -40,7 +40,7 @@ pub struct SemanticModelAsset {
 async fn semantic_worker<T: Send + 'static>(
     operation: impl FnOnce(&std::path::Path) -> T + Send + 'static,
 ) -> Result<T, String> {
-    let directory = data_dir().ok_or("The app data directory is unavailable.")?;
+    let directory = nsh_core::data_dir().ok_or("The app data directory is unavailable.")?;
     blocking(move || operation(&semantic::directory(&directory)))
         .await
         .map_err(|_| "The semantic alignment worker failed.".into())
@@ -99,7 +99,9 @@ impl SentenceAlignmentNative {
     pub fn open_semantic_model_folder() -> bool {
         #[cfg(any(windows, target_os = "macos"))]
         {
-            let Some(root) = data_dir() else {
+            // Sync module calls can run before the reactive runtime is entered;
+            // only the engine-level data directory is available there.
+            let Some(root) = nsh_core::data_dir() else {
                 log::warn!("There is no data folder for the semantic model.");
                 return false;
             };

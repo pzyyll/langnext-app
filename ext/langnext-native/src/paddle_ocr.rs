@@ -131,7 +131,10 @@ pub enum PaddleOcrError {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn model_root() -> Result<std::path::PathBuf, String> {
-    data_dir()
+    // Native module calls can run before the reactive runtime is entered, where
+    // only the engine-level data directory is available; the prelude's ambient
+    // `data_dir()` panics there.
+    nsh_core::data_dir()
         .map(|directory| directory.join("models").join("paddle-ocr"))
         .ok_or_else(|| "The app data directory is unavailable.".into())
 }
@@ -255,7 +258,7 @@ impl PaddleOcrNative {
     pub fn open_model_folder() -> bool {
         #[cfg(any(windows, target_os = "macos"))]
         {
-            let Some(root) = data_dir() else {
+            let Some(root) = nsh_core::data_dir() else {
                 log::warn!("There is no data folder for the PaddleOCR model.");
                 return false;
             };

@@ -13,6 +13,7 @@ import { Switch } from "../../components/ui/switch";
 import { toast } from "../../components/ui/toast";
 import { embeddingChoices, type EmbeddingChoice } from "../models/embeddings";
 import { SentenceAlignmentNative } from "langnext-native";
+import { createLogger } from "../../services/log";
 import { formatModelMegabytes } from "../../services/model-download";
 import {
   autoTranslatePreference,
@@ -37,6 +38,8 @@ import {
   sentenceAlignmentSaveFailed,
   sentenceAlignmentSaving,
 } from "./quick-translate";
+
+const log = createLogger("settings/quick-translate");
 
 function focusTarget(node: ViewRef | null | undefined) {
   if (!node) return;
@@ -177,13 +180,13 @@ export function QuickTranslateWindowCard(props: {
   })();
 
   const openModelFolder = async () => {
-    let opened = false;
     try {
-      opened = await SentenceAlignmentNative.openSemanticModelFolder();
-    } catch {
-      opened = false;
+      if (await SentenceAlignmentNative.openSemanticModelFolder()) return;
+      log.warn("The system file manager did not open the semantic model folder.");
+    } catch (error) {
+      log.warn("Could not open the semantic model folder.", error);
     }
-    if (!opened) toast.error(t("settings.quickTranslate.openModelFolderFailed"));
+    toast.error(t("settings.quickTranslate.openModelFolderFailed"));
   };
 
   const handleSwitchChange = async (checked: boolean) => {

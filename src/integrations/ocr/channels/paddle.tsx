@@ -153,13 +153,13 @@ export function createPaddleOcrChannel(
     }
 
     async function openModelFolder() {
-      let opened = false;
       try {
-        opened = await native.openModelFolder();
-      } catch {
-        opened = false;
+        if (await native.openModelFolder()) return;
+        log.warn("The system file manager did not open the PaddleOCR model folder.");
+      } catch (error) {
+        log.warn("Could not open the PaddleOCR model folder.", error);
       }
-      if (!opened) toast.error(t("settings.ocr.paddleOpenFolderFailed"));
+      toast.error(t("settings.ocr.paddleOpenFolderFailed"));
     }
 
     async function handleRemove() {
