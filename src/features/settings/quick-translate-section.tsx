@@ -100,7 +100,6 @@ export function QuickTranslateWindowCard(props: {
       total: formatModelMegabytes(total),
     });
   };
-  const pendingChoice = signal<EmbeddingChoice | null>(null);
   const removeDialogOpen = signal(false);
   const menuWidth = signal(0);
   const local = () => !sentenceAlignmentPaused() && !sentenceAlignmentChoice();
@@ -123,7 +122,7 @@ export function QuickTranslateWindowCard(props: {
   const chooseChannel = (choice: EmbeddingChoice) => {
     const current = selectedChoice();
     if (current && current.id === choice.id && current.endpoint === choice.endpoint) return;
-    pendingChoice.set({ ...choice });
+    void confirmAlignmentChoice({ ...choice });
   };
   const channelEndpointIsLocal = () => {
     const choice = selectedChoice();
@@ -509,27 +508,6 @@ export function QuickTranslateWindowCard(props: {
           </If>
         </View>
       </Card>
-      <ConfirmDialog
-        testID="settings-alignment-consent-dialog"
-        open={pendingChoice() !== null}
-        title={t("settings.quickTranslate.consentTitle")}
-        description={t("settings.quickTranslate.consentDescription", {
-          name: pendingChoice()?.name ?? "",
-          endpoint: pendingChoice()?.endpoint ?? "",
-        })}
-        confirmVariant="primary"
-        confirmLabel={t("settings.quickTranslate.allow")}
-        confirmTestID="settings-alignment-consent-confirm"
-        cancelTestID="settings-alignment-consent-cancel"
-        onOpenChange={(open) => {
-          if (!open) pendingChoice.set(null);
-        }}
-        onConfirm={() => {
-          const item = pendingChoice();
-          pendingChoice.set(null);
-          if (item) void confirmAlignmentChoice(item);
-        }}
-      />
       <ConfirmDialog
         testID="settings-alignment-remove-dialog"
         open={removeDialogOpen()}

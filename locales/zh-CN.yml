@@ -364,9 +364,6 @@ settings:
     remoteChannelNote: "对照时，原文和译文将发送至 %{channel}，可能产生费用。"
     unavailableChoice: 模型不可用
     alignmentPaused: 模型不可用或配置已变更，请重新选择模型以恢复对照。
-    consentTitle: 允许使用此嵌入模型？
-    consentDescription: "开启译文对照后，Langnext 会将原文和译文发送到 %{endpoint}，由 %{name} 处理。服务商可能保留文本并收取费用。"
-    allow: 允许
     removeModel: 移除
     removeTitle: 移除内置模型？
     removeDescription: 如果正在使用内置模型，译文对照将关闭。再次使用前需重新下载并开启。渠道模型不受影响。

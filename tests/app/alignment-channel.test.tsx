@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { makeChannel, makeModel, makeSeedStorage } from "../features/models/__tests__/fixtures";
 
-test("alignment: consent precedes channel activation without a local download", async () => {
+test("alignment: selecting a channel model stores the choice without confirmation or a local download", async () => {
   const key = "settings.quickTranslate.sentenceAlignment";
   const app = await open("./__tests__/quick-translate-harness.tsx", {
     width: 1040,
@@ -20,21 +20,15 @@ test("alignment: consent precedes channel activation without a local download", 
   });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-translation");
-  const choose = async () => {
-    await app.press("id:settings-alignment-choice");
-    await app.waitFor("id:settings-alignment-option-emb");
-    expect(app.shows("id:settings-alignment-option-m-1")).toBe(false);
-    expect(app.shows("id:settings-alignment-option-off")).toBe(false);
-    await app.press("id:settings-alignment-option-emb");
-    await app.waitFor("id:settings-alignment-consent-dialog");
-  };
-  await choose();
-  await app.press("id:settings-alignment-consent-cancel");
-  expect(app.storage()[key] ?? "false").toBe("false");
-  await choose();
-  await app.press("id:settings-alignment-consent-confirm");
+  await app.press("id:settings-alignment-choice");
+  await app.waitFor("id:settings-alignment-option-emb");
+  expect(app.shows("id:settings-alignment-option-m-1")).toBe(false);
+  expect(app.shows("id:settings-alignment-option-off")).toBe(false);
+  await app.press("id:settings-alignment-option-emb");
   await app.waitUntil(() => app.storage()[key]?.includes("emb") === true);
+  expect(app.shows("id:settings-alignment-consent-dialog")).toBe(false);
   expect(app.shows("id:settings-alignment-download")).toBe(false);
+  expect(app.texts()).toContain("OpenAI Main");
   await app.press("id:settings-sentence-alignment-switch");
   await app.waitUntil(() => JSON.parse(app.storage()[key] ?? "null")?.enabled === true);
   expect(app.requests()).toHaveLength(0);

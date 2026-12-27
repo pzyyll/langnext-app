@@ -364,9 +364,6 @@ settings:
     remoteChannelNote: "Alignment sends the source and translations to %{channel}. Charges may apply."
     unavailableChoice: Model unavailable
     alignmentPaused: The model is unavailable or has changed. Select a model to resume alignment.
-    consentTitle: Allow this embedding model?
-    consentDescription: "When alignment is on, Langnext sends the source and translation to %{endpoint} for %{name}. The provider may retain the text and charge for requests."
-    allow: Allow
     removeModel: Remove
     removeTitle: Remove the built-in model?
     removeDescription: If you use the built-in model, alignment will turn off until you download and enable it again. Channel models are not affected.
