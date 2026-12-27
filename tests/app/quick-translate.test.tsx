@@ -372,6 +372,8 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   await app.press("id:settings-nav-translation");
   const toggle = "id:settings-sentence-alignment-switch";
   const modelRow = "id:settings-alignment-model";
+  const choiceButton = "id:settings-alignment-choice";
+  const statusBand = "id:settings-alignment-status";
   const modelSize = "id:settings-alignment-model-size";
   const downloadButton = "id:settings-alignment-download";
   const cancelButton = "id:settings-alignment-download-cancel";
@@ -383,6 +385,7 @@ test("alignment settings: model row downloads, cancels, and retries without enab
 
   await app.waitFor(toggle);
   await app.waitFor(modelRow);
+  await app.waitFor(statusBand);
   await app.waitFor(downloadButton);
   await app.waitFor(modelSize);
   expect(app.texts()).toContain("Multilingual E5 Small");
@@ -390,6 +393,7 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   expect(app.accessibility(toggle)?.checked).toBe("false");
   expect(app.enabled(toggle)).toBe(true);
   expect(app.requests()).toHaveLength(0);
+  const missingChoiceWidth = app.layout(choiceButton)!.width;
 
   await app.press(downloadButton);
   await app.waitFor(progressBar);
@@ -402,14 +406,20 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   expect(app.shows(progressPercent)).toBe(false);
   expect(app.texts()).toContain("Connecting…");
   const modelRowLayout = app.layout(modelRow)!;
+  const statusLayout = app.layout(statusBand)!;
+  const progressBarLayout = app.layout(progressBar)!;
   const cancelLayout = app.layout(cancelButton)!;
-  expect(cancelLayout.y).toBeGreaterThanOrEqual(modelRowLayout.y);
+  expect(app.layout(choiceButton)!.width).toBe(missingChoiceWidth);
+  expect(statusLayout.y).toBeGreaterThanOrEqual(modelRowLayout.y + modelRowLayout.height);
+  expect(progressBarLayout.y).toBeGreaterThanOrEqual(statusLayout.y);
+  expect(progressBarLayout.y + progressBarLayout.height).toBeLessThanOrEqual(
+    statusLayout.y + statusLayout.height,
+  );
+  expect(cancelLayout.y).toBeGreaterThanOrEqual(statusLayout.y);
   expect(cancelLayout.y + cancelLayout.height).toBeLessThanOrEqual(
-    modelRowLayout.y + modelRowLayout.height,
+    statusLayout.y + statusLayout.height,
   );
-  expect(app.layout(progressBar)!.y).toBeGreaterThanOrEqual(
-    modelRowLayout.y + modelRowLayout.height,
-  );
+  expect(cancelLayout.x).toBeGreaterThanOrEqual(progressBarLayout.x + progressBarLayout.width);
 
   // Returning from another Settings page preserves the active app-wide transfer progress.
   await app.press("id:settings-nav-general");
@@ -435,14 +445,22 @@ test("alignment settings: model row downloads, cancels, and retries without enab
   expect(app.shows("role:button[Retry]")).toBe(true);
   expect(app.storage()[SENTENCE_ALIGNMENT_STORAGE_KEY]).toBeUndefined();
   const errorModelRowLayout = app.layout(modelRow)!;
+  const errorStatusLayout = app.layout(statusBand)!;
+  const errorTextLayout = app.layout(errorText)!;
   const retryLayout = app.layout(retryButton)!;
-  expect(retryLayout.y).toBeGreaterThanOrEqual(errorModelRowLayout.y);
+  expect(app.layout(choiceButton)!.width).toBe(missingChoiceWidth);
+  expect(errorStatusLayout.y).toBeGreaterThanOrEqual(
+    errorModelRowLayout.y + errorModelRowLayout.height,
+  );
+  expect(errorTextLayout.y).toBeGreaterThanOrEqual(errorStatusLayout.y);
+  expect(errorTextLayout.y + errorTextLayout.height).toBeLessThanOrEqual(
+    errorStatusLayout.y + errorStatusLayout.height,
+  );
+  expect(retryLayout.y).toBeGreaterThanOrEqual(errorStatusLayout.y);
   expect(retryLayout.y + retryLayout.height).toBeLessThanOrEqual(
-    errorModelRowLayout.y + errorModelRowLayout.height,
+    errorStatusLayout.y + errorStatusLayout.height,
   );
-  expect(app.layout(errorText)!.y).toBeGreaterThanOrEqual(
-    errorModelRowLayout.y + errorModelRowLayout.height,
-  );
+  expect(retryLayout.x).toBeGreaterThanOrEqual(errorTextLayout.x + errorTextLayout.width);
 
   // Retry starts a fresh manual transfer and keeps alignment off.
   await app.press("role:button[Retry]");

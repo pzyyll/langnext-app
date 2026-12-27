@@ -356,18 +356,15 @@ settings:
   quickTranslate:
     sentenceAlignment: Sentence alignment
     alignmentHelp: Match sentences in the source and translation.
-    builtInGroup: Built-in
+    builtInGroup: Offline model
     manageModels: Manage channel models
-    localProcessing: Processed only on this device
     removeDownload: Remove download
-    localChannelNote: "Alignment sends the source and translations to %{channel} on this device."
-    remoteChannelNote: "Alignment sends the source and translations to %{channel}. Charges may apply."
     unavailableChoice: Model unavailable
     alignmentPaused: The model is unavailable or has changed. Select a model to resume alignment.
     removeModel: Remove
-    removeTitle: Remove the built-in model?
-    removeDescription: If you use the built-in model, alignment will turn off until you download and enable it again. Channel models are not affected.
-    removeFailed: Could not remove the built-in model. Try again.
+    removeTitle: Remove the offline model?
+    removeDescription: If you use the offline model, alignment will turn off until you download and enable it again. Channel models are not affected.
+    removeFailed: Could not remove the offline model. Try again.
     semanticModel: Semantic model
     alignmentModelName: Multilingual E5 Small
     alignmentModelSize: "%{mb} MB"
@@ -382,7 +379,7 @@ settings:
     alignmentPendingEnable: Turns on after download
     alignmentPrepareFailed: Could not load the alignment model.
     alignmentSaveError: Could not save sentence alignment. Try again.
-    localOnly: The built-in model is unavailable on this device.
+    localOnly: The offline model is unavailable on this device.
   theme:
     title: Theme
   appearance:

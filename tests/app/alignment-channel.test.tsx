@@ -28,13 +28,16 @@ test("alignment: selecting a channel model stores the choice without confirmatio
   await app.waitUntil(() => app.storage()[key]?.includes("emb") === true);
   expect(app.shows("id:settings-alignment-consent-dialog")).toBe(false);
   expect(app.shows("id:settings-alignment-download")).toBe(false);
+  expect(app.shows("id:settings-alignment-status")).toBe(false);
   expect(app.texts()).toContain("OpenAI Main");
+  expect(app.texts().some((line) => line.includes("Charges may apply"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("on this device"))).toBe(false);
   await app.press("id:settings-sentence-alignment-switch");
   await app.waitUntil(() => JSON.parse(app.storage()[key] ?? "null")?.enabled === true);
   expect(app.requests()).toHaveLength(0);
 });
 
-test("alignment picker: built-in model uses the grouped picker and links to channel models", async () => {
+test("alignment picker: offline model uses the grouped picker and links to channel models", async () => {
   const app = await open("./__tests__/quick-translate-harness.tsx", {
     width: 1040,
     height: 720,
@@ -57,8 +60,8 @@ test("alignment picker: built-in model uses the grouped picker and links to chan
   await app.waitFor("id:settings-alignment-model");
   expect(app.texts()).toContain("Semantic model");
   expect(app.texts()).toContain("Multilingual E5 Small");
-  expect(app.texts()).toContain("Built-in");
-  expect(app.texts()).toContain("Processed only on this device");
+  expect(app.texts()).toContain("Offline model");
+  expect(app.texts()).not.toContain("Processed only on this device");
   await app.waitFor("id:settings-alignment-remove");
   expect(app.shows("id:settings-alignment-choice")).toBe(true);
 
@@ -71,4 +74,42 @@ test("alignment picker: built-in model uses the grouped picker and links to chan
   await app.waitFor("id:models-section");
   expect(app.shows("id:settings-page")).toBe(false);
   expect(app.shows("id:channel-item-ch-openai")).toBe(true);
+});
+
+test("alignment picker: long model and channel names truncate inside the trigger without overlapping the chevron", async () => {
+  const key = "settings.quickTranslate.sentenceAlignment";
+  const app = await open("./__tests__/quick-translate-harness.tsx", {
+    width: 1040,
+    height: 720,
+    platform: "windows",
+    storage: makeSeedStorage({
+      channels: [makeChannel({ id: "ch-lmtech", displayName: "LMTech Enterprise" })],
+      models: [
+        makeModel({
+          id: "emb-long",
+          providerId: "ch-lmtech",
+          modelKey: "@cf/qwen/qwen3-embedding-0.6b",
+          enabled: true,
+        }),
+      ],
+      credentials: { "ch-lmtech": "test-only" },
+    }),
+    modules: { "langnext-native": { "SentenceAlignmentNative.modelReady": () => false } },
+  });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-translation");
+  await app.press("id:settings-alignment-choice");
+  await app.waitFor("id:settings-alignment-option-emb-long");
+  await app.press("id:settings-alignment-option-emb-long");
+  await app.waitUntil(() => app.storage()[key]?.includes("emb-long") === true);
+
+  const choice = app.layout("id:settings-alignment-choice")!;
+  const title = app.layout("id:settings-alignment-choice-title")!;
+  const source = app.layout("id:settings-alignment-choice-source")!;
+  const chevron = app.layout("id:settings-alignment-choice-chevron")!;
+
+  expect(title.x).toBeGreaterThanOrEqual(choice.x);
+  expect(title.x + title.width).toBeLessThanOrEqual(source.x);
+  expect(source.x + source.width).toBeLessThanOrEqual(chevron.x);
+  expect(chevron.x + chevron.width).toBeLessThanOrEqual(choice.x + choice.width);
 });
