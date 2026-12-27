@@ -364,14 +364,29 @@ test("quick popup: places the source edit toggle right of the character count", 
   const trailingGap = section.x + section.width - (toggle.x + toggle.width);
   expect(Math.abs(trailingGap - 16)).toBeLessThanOrEqual(1);
 
-  // The same toggle collapses the editor and expands the preview.
+  // Collapsed: single-row bar without the character count; the toggle stays inline with the preview.
   await app.press("id:quick-translate-collapse-source");
   await app.waitFor("id:quick-translate-source-preview");
-  expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-collapse-source")).toBe(
+  expect(app.shows("id:quick-translate-source-count")).toBe(false);
+  expect(app.shows("id:quick-translate-source-toolbar")).toBe(false);
+  expect(app.shows("id:quick-translate-source-section >> id:quick-translate-collapse-source")).toBe(
     true,
   );
+  const collapsedPreview = app.layout("id:quick-translate-source-preview");
+  const collapsedToggle = app.layout("id:quick-translate-collapse-source");
+  if (collapsedPreview === null || collapsedToggle === null) {
+    throw new Error("expected the collapsed preview and source toggle to be laid out");
+  }
+  expect(
+    Math.abs(
+      collapsedToggle.y +
+        collapsedToggle.height / 2 -
+        (collapsedPreview.y + collapsedPreview.height / 2),
+    ),
+  ).toBeLessThanOrEqual(1);
   await app.press("id:quick-translate-collapse-source");
   await app.waitFor("id:quick-translate-source");
+  expect(app.shows("id:quick-translate-source-count")).toBe(true);
 });
 
 test("quick popup: renders streamed text while translating and keeps partial text on failure", async () => {
@@ -2584,13 +2599,13 @@ test("quick popup: separates header detection status from OCR status priority in
   expect(app.texts()).toContain(t("ocr.failure.malformedAnswer"));
   expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-ocr-busy")).toBe(false);
 
-  // 6. Collapsing the source input keeps the OCR alert and speech placeholder visible.
+  // 6. Collapsing the source input keeps the OCR alert visible and the speech button inline on the collapsed row.
   await app.press("id:quick-translate-collapse-source");
   await app.waitFor("id:quick-translate-source-preview");
   expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-ocr-status")).toBe(
     true,
   );
-  expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-speak-source")).toBe(
+  expect(app.shows("id:quick-translate-source-section >> id:quick-translate-speak-source")).toBe(
     true,
   );
   expect(app.texts()).toContain(t("ocr.failure.malformedAnswer"));
@@ -6311,11 +6326,8 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   expect(app.shows("id:quick-translate-source-toolbar >> id:quick-translate-dictionary-open")).toBe(
     true,
   );
-  expect(app.shows("role:link[See dictionary]")).toBe(true);
-  expect(app.shows("role:button[See dictionary]")).toBe(false);
-  expect(app.spanStyle("id:quick-translate-dictionary-open >> text:See dictionary").underline).toBe(
-    true,
-  );
+  expect(app.shows("role:button[See dictionary]")).toBe(true);
+  expect(app.shows("role:link[See dictionary]")).toBe(false);
   expect(app.shows("id:quick-translate-dictionary-drawer")).toBe(false);
 
   await app.press("id:quick-translate-speak-source");
@@ -6326,7 +6338,7 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   const dictRequestsBeforeOpen = app
     .requests()
     .filter((req) => req.url.includes("dict.test")).length;
-  await app.press("role:link[See dictionary]");
+  await app.press("role:button[See dictionary]");
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:Fashion is by nature ephemeral.");
   expect(app.shows("id:quick-translate-dictionary-drawer-header >> text:/ɪˈfɛmərəl/")).toBe(false);
   expect(app.shows("id:quick-translate-dictionary-drawer-header >> text:US")).toBe(false);
@@ -6364,8 +6376,11 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   await app.waitFor("label:Resize dictionary panel");
   const initialDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const initialScroll = app.layout("id:harness-popup-scroll")!;
+  const initialFooter = app.layout("id:quick-translate-footer")!;
   expect(Math.abs(initialDrawer.y - initialScroll.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(initialDrawer.height - initialScroll.height)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(initialDrawer.y + initialDrawer.height - (initialFooter.y + initialFooter.height)),
+  ).toBeLessThanOrEqual(2);
   expect(initialDrawer.x).toBeGreaterThanOrEqual(initialScroll.x + initialScroll.width - 1);
 
   await app.drag("label:Resize dictionary panel", { x: 70 });
@@ -6379,6 +6394,23 @@ test("dictionary inline: shows phonetic and See dictionary in source toolbar and
   await app.waitUntil(
     () => (app.layout("id:quick-translate-dictionary-drawer")?.width ?? 0) > shrunkWidth + 30,
   );
+
+  // Collapsing a lexical word keeps the dictionary icon button inline on one row without a second toolbar.
+  await app.press("id:quick-translate-collapse-source");
+  await app.waitFor("id:quick-translate-source-preview");
+  expect(app.shows("id:quick-translate-source-toolbar")).toBe(false);
+  expect(app.shows("id:quick-translate-source-section >> id:quick-translate-dictionary-open")).toBe(
+    true,
+  );
+  const collapsedPreview = app.layout("id:quick-translate-source-preview")!;
+  const collapsedDict = app.layout("id:quick-translate-dictionary-open")!;
+  expect(
+    Math.abs(
+      collapsedDict.y +
+        collapsedDict.height / 2 -
+        (collapsedPreview.y + collapsedPreview.height / 2),
+    ),
+  ).toBeLessThanOrEqual(1);
 });
 
 test("dictionary inline: hides link until entry resolves, hides silently on error/not_found, and discards stale responses after clear", async () => {
@@ -6455,13 +6487,13 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
 
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "ephemeral");
-  expect(app.shows("role:link[See dictionary]")).toBe(true);
+  expect(app.shows("role:button[See dictionary]")).toBe(true);
   expect(dictCalls).toBe(0);
   await app.keyboard.press("enter");
   await app.waitFor("id:quick-translate-card-card-1 >> text:译文");
   expect(dictCalls).toBe(0);
   expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
-  expect(app.shows("role:link[See dictionary]")).toBe(true);
+  expect(app.shows("role:button[See dictionary]")).toBe(true);
 
   await app.press("id:quick-translate-clear");
   expect(app.shows("id:quick-translate-dictionary-open")).toBe(false);
@@ -6486,7 +6518,7 @@ test("dictionary inline: hides link until entry resolves, hides silently on erro
   });
   await deferredApp.waitFor("id:quick-translate-source");
   await deferredApp.type("id:quick-translate-source", "ephemeral");
-  expect(deferredApp.shows("role:link[See dictionary]")).toBe(true);
+  expect(deferredApp.shows("role:button[See dictionary]")).toBe(true);
   await deferredApp.keyboard.press("enter");
 
   await deferredApp.press("id:quick-translate-clear");
@@ -6687,7 +6719,7 @@ test("dictionary selection: shows 180ms pill for source, result, and back-transl
   // Promote active drawer entry into source input -> closes drawer, translates, shows source toolbar dictionary trigger.
   await app.press("id:quick-translate-dictionary-drawer-promote");
   await app.waitUntil(() => !app.shows("id:quick-translate-dictionary-drawer"));
-  await app.waitFor("role:link[See dictionary]");
+  await app.waitFor("role:button[See dictionary]");
   expect(app.shows("id:quick-translate-dictionary-open")).toBe(true);
   await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
   expect(dictRequests.length).toBeGreaterThanOrEqual(3);
@@ -6776,7 +6808,7 @@ test("dictionary drawer: localizes US/UK phonetic labels to zh-CN and renders sp
   await app.waitFor("id:quick-translate-card-card-1 >> text:你好");
   expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
 
-  await app.press("role:link[查询词典]");
+  await app.press("role:button[查询词典]");
   await app.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/həˈləʊ/");
   expect(app.shows("id:quick-translate-dictionary-drawer-header >> text:/həˈloʊ/")).toBe(false);
   expect(
@@ -7252,10 +7284,10 @@ test("dictionary compare: preview does not call AI and still offers lookup", asy
   await app.keyboard.press("enter");
   await app.waitFor("id:quick-translate-card-card-1 >> text:样式表");
   expect(dictCalls).toBe(0);
-  expect(app.shows("role:link[See dictionary]")).toBe(true);
+  expect(app.shows("role:button[See dictionary]")).toBe(true);
   expect(app.shows("id:quick-translate-source-phonetic")).toBe(false);
 
-  await app.press("role:link[See dictionary]");
+  await app.press("role:button[See dictionary]");
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
   expect(dictCalls).toBe(1);
 });
@@ -7335,8 +7367,8 @@ test("dictionary compare: preview stays quiet when local misses and when text is
   await missed.keyboard.press("enter");
   await missed.waitFor("id:quick-translate-card-card-1 >> text:未知");
   expect(dictCalls).toBe(0);
-  expect(missed.shows("role:link[See dictionary]")).toBe(true);
-  await missed.press("role:link[See dictionary]");
+  expect(missed.shows("role:button[See dictionary]")).toBe(true);
+  await missed.press("role:button[See dictionary]");
   await missed.waitFor("id:quick-translate-dictionary-drawer >> text:AI stylesheet");
   expect(dictCalls).toBe(1);
 
@@ -7361,7 +7393,7 @@ test("dictionary compare: preview stays quiet when local misses and when text is
   await delivered.waitFor("id:harness-deliver-word");
   await delivered.press("id:harness-deliver-word");
   await delivered.waitFor("id:quick-translate-card-card-1 >> text:样式表");
-  expect(delivered.shows("role:link[See dictionary]")).toBe(true);
+  expect(delivered.shows("role:button[See dictionary]")).toBe(true);
   expect(deliveredCalls).toBe(0);
 });
 
@@ -7520,6 +7552,7 @@ test("output surface: collapsed cards share the subtle background with blank scr
 
   const assertUnifiedSurface = () => {
     const sourceBg = app.viewStyle("id:quick-translate-source-section")?.backgroundColor;
+    const expandedCardBg = app.viewStyle("id:quick-translate-card-frame-card-1")?.backgroundColor;
     const panelBg = app.viewStyle("id:quick-translate-stream-panel")?.backgroundColor;
     const scrollBg = app.viewStyle("id:harness-popup-scroll")?.backgroundColor;
     const streamBg = app.viewStyle("id:quick-translate-stream")?.backgroundColor;
@@ -7531,9 +7564,19 @@ test("output surface: collapsed cards share the subtle background with blank scr
     expect(streamBg).toBe(panelBg);
     expect(drawerBg).toBe(panelBg);
     expect(panelBg).not.toBe(sourceBg);
+    expect(expandedCardBg).toBe(panelBg);
   };
 
   assertUnifiedSurface();
   await app.setColorScheme("dark");
   assertUnifiedSurface();
+  await app.setColorScheme("light");
+
+  // Expanded cards use the primary background, and a collapsed source shares the subtle surface.
+  await app.press("id:quick-translate-card-card-1 >> id:quick-translate-collapse");
+  await app.press("id:quick-translate-collapse-source");
+  await app.waitFor("id:quick-translate-source-preview");
+  const panelBg = app.viewStyle("id:quick-translate-stream-panel")?.backgroundColor;
+  expect(app.viewStyle("id:quick-translate-source-section")?.backgroundColor).toBe(panelBg);
+  expect(app.viewStyle("id:quick-translate-card-frame-card-1")?.backgroundColor).not.toBe(panelBg);
 });

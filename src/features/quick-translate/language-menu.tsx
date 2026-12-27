@@ -86,7 +86,7 @@ export function QuickTranslateLanguageBar(props: QuickTranslateLanguageBarProps)
   return (
     <View
       testID="quick-translate-language-bar"
-      class="h-7 min-w-0 shrink flex-row items-center gap-0.5 rounded-full border border-border/70 bg-muted/75 px-0.5"
+      class="-ml-2 h-7 min-w-0 shrink flex-row items-center gap-0.5"
     >
       <Select
         testID="quick-translate-source-language"

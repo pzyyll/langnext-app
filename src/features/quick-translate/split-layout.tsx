@@ -79,6 +79,7 @@ export interface QuickTranslateSplitLayoutProps {
   maxDrawerWidth?: number;
   onDrawerResize: (width: number) => void;
   drawer: JSX.Element;
+  footer?: JSX.Element;
 }
 
 export function QuickTranslateSplitLayout(props: QuickTranslateSplitLayoutProps) {
@@ -114,6 +115,7 @@ export function QuickTranslateSplitLayout(props: QuickTranslateSplitLayoutProps)
             {props.content}
           </View>
         </Scroll>
+        <If when={props.footer !== undefined}>{props.footer}</If>
       </ResizablePanel>
       <ResizablePanel
         testID="quick-translate-dictionary-panel"

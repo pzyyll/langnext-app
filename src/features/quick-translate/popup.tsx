@@ -238,7 +238,7 @@ export function QuickTranslateFooter(props: {
   return (
     <View
       testID="quick-translate-footer"
-      class="shrink-0 flex-row items-center justify-between gap-2 border-t border-border/70 bg-background px-4 py-2"
+      class="shrink-0 flex-row items-center justify-between gap-2 border-t border-border/50 bg-surface-subtle px-4 py-2"
     >
       {/* Align the + icon glyph with the px-4 body spine while preserving the button hit inset. */}
       <View class="-ml-1.5">
@@ -629,15 +629,15 @@ function PresetCardRow(props: PresetCardRowProps) {
 
   const presetName = () => resolvedPreset()?.name ?? t("quickTranslate.presetPlaceholder");
   const isCollapsed = () => props.card().collapsed;
-  const presetVariant = () => (isCollapsed() ? "ghost-chip" : "pill-muted");
-  // Pull collapsed borderless triggers left 6pt so the engine mark sits on the px-4 spine.
-  const presetClass = () => (isCollapsed() ? "-ml-1.5 min-w-0 shrink" : "min-w-0 shrink");
+  const presetVariant = () => "ghost-chip" as const;
+  // Pull borderless triggers left 6pt so the engine mark sits on the px-4 spine.
+  const presetClass = () => "-ml-1.5 min-w-0 shrink";
 
   return (
     <View
       testID={`quick-translate-card-${props.card().id}`}
       class={`group/row ${motion.navigationFeedback} ${
-        props.reorder.dragging() ? "bg-card" : "hover:bg-brand-soft/45 dark:hover:bg-brand-soft/35"
+        props.reorder.dragging() ? "bg-card" : isCollapsed() ? "hover:bg-accent/55" : ""
       }`}
     >
       <View
@@ -650,14 +650,16 @@ function PresetCardRow(props: PresetCardRowProps) {
         }}
         onPanEnd={(event) => props.reorder.onEnd(event)}
         onPress={() => props.onToggleCollapse(props.card().id)}
-        class={`flex-row items-center justify-between gap-2 px-4 ${hasBody() ? "pt-3.5 pb-1.5" : "py-2.5"}`}
+        class={`flex-row items-center justify-between gap-2 px-4 ${hasBody() ? "pt-3 pb-1" : "py-2.5"}`}
       >
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <Select
             testID="quick-translate-preset"
             variant={presetVariant()}
             class={presetClass()}
-            labelClass={isCollapsed() ? "font-semibold text-muted-foreground" : "font-semibold"}
+            labelClass={
+              isCollapsed() ? "font-medium text-muted-foreground" : "font-semibold text-foreground"
+            }
             leading={<PresetLeadingMark preset={resolvedPreset()} />}
             itemLeading={(value) => (
               <PresetLeadingMark
@@ -680,7 +682,7 @@ function PresetCardRow(props: PresetCardRowProps) {
           <If when={hasTemplates()}>
             <Select
               testID="quick-translate-template"
-              variant="pill-muted"
+              variant="ghost-chip"
               class="min-w-0 shrink"
               labelClass="font-medium text-muted-foreground"
               items={templateItems()}
@@ -697,7 +699,7 @@ function PresetCardRow(props: PresetCardRowProps) {
             />
           </If>
         </View>
-        <View class="shrink-0 flex-row items-center gap-0.5">
+        <View class="-mr-1 shrink-0 flex-row items-center gap-0.5">
           <If when={props.reorder.canReorder()}>
             <KeyboardButton
               testID={`quick-translate-card-grip-${props.card().id}`}
@@ -1001,7 +1003,7 @@ function PresetCardRow(props: PresetCardRowProps) {
                   />
                 </If>
               </View>
-              <View class="shrink-0 flex-row items-center gap-0.5">
+              <View class="-mr-1 shrink-0 flex-row items-center gap-0.5">
                 <If
                   when={(() => {
                     const res = props.card().result;
@@ -2123,178 +2125,212 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     </If>
   );
 
+  const renderSourceCollapseToggle = () => (
+    <Button
+      testID="quick-translate-collapse-source"
+      size="icon-xs"
+      variant="ghost"
+      tooltip={
+        isSourceCollapsed() ? t("quickTranslate.editSource") : t("quickTranslate.collapseSource")
+      }
+      accessibilityLabel={
+        isSourceCollapsed() ? t("quickTranslate.editSource") : t("quickTranslate.collapseSource")
+      }
+      onPress={() => {
+        if (isSourceCollapsed()) {
+          expandSource();
+          return;
+        }
+        log.info("collapse");
+        props.session.setSourceCollapsed(true);
+      }}
+    >
+      <Icon
+        name={isSourceCollapsed() ? "mdi:pencil" : "mdi:arrow-collapse"}
+        tone="muted-foreground"
+        class="size-3.5"
+      />
+    </Button>
+  );
+
+  const renderSourceDictionaryButton = () => (
+    <Button
+      testID="quick-translate-dictionary-open"
+      size="icon-xs"
+      variant="ghost"
+      tooltip={t("dictionary.seeDictionary")}
+      accessibilityLabel={t("dictionary.seeDictionary")}
+      onPress={() => {
+        closeSentencePopover("cancel");
+        selection.clear();
+        props.session.handleOpenSourceDictionary();
+      }}
+    >
+      <Icon name="mdi:book-open-variant-outline" tone="muted-foreground" class="size-3.5" />
+    </Button>
+  );
+
+  const hasCollapsedSourceNotice = () => sourceSpeechError() !== null || hasToolbarStatus();
+
+  const renderSourceToolbarContent = () => (
+    <>
+      <If when={hasSpeakableSource() && !isSourceCollapsed()}>
+        {/* Pull the 24pt button left 4pt so the speaker glyph aligns with the px-4 spine. */}
+        <View class="-ml-1 shrink-0">
+          <SpeakerButton
+            testID="quick-translate-speak-source"
+            control={speechControl("source")}
+            onPress={() => toggleSpeech("source")}
+          />
+        </View>
+      </If>
+      <If when={hasSpeakableSource() && sourceSpeechError() !== null}>
+        <Text
+          testID="quick-translate-speak-source-error"
+          role="alert"
+          class="min-w-0 flex-1 text-xs text-destructive-ink"
+        >
+          {sourceSpeechError() ?? ""}
+        </Text>
+      </If>
+      <If when={showSourceDictionaryAction() && !isSourceCollapsed()}>
+        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+          <If when={Boolean(sourceDictionaryPhonetic())}>
+            <Text
+              testID="quick-translate-source-phonetic"
+              class="min-w-0 shrink truncate text-xs text-muted-foreground"
+            >
+              {sourceDictionaryPhonetic()}
+            </Text>
+          </If>
+          {renderSourceDictionaryButton()}
+        </View>
+      </If>
+      <If when={showOcrError()}>
+        <Text
+          testID="quick-translate-ocr-status"
+          role="alert"
+          class="min-w-0 flex-1 text-xs text-destructive-ink"
+        >
+          {ocrMessage() ?? ""}
+        </Text>
+      </If>
+      <If when={showOcrBusy()}>
+        <View
+          testID="quick-translate-ocr-busy"
+          accessibilityLiveRegion="polite"
+          accessibilityState={{ busy: true }}
+          class="min-w-0 flex-1 flex-row items-center gap-1.5"
+        >
+          {/* Runtime style drives native UI-thread pulse on the recognition mark. */}
+          <View style={{ opacity: ocrStatusOpacity }} class="shrink-0">
+            <Icon name="mdi:text-recognition" tone="brand" class="size-3.5" />
+          </View>
+          <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {t("quickTranslate.ocrRecognizing")}
+          </Text>
+        </View>
+      </If>
+      <If when={!showOcrError() && !showOcrBusy() && selectionMessage() !== null}>
+        <Text
+          testID="quick-translate-selection-status"
+          role={selectionFeedback() === "unavailable" ? "alert" : undefined}
+          class={`min-w-0 flex-1 text-xs ${
+            selectionFeedback() === "unavailable"
+              ? "text-destructive-ink"
+              : "truncate text-muted-foreground"
+          }`}
+        >
+          {selectionMessage() ?? ""}
+        </Text>
+        <If
+          when={selectionFeedback() === "unavailable" && props.onScreenshotTranslate !== undefined}
+        >
+          <Button
+            testID="quick-translate-selection-screenshot"
+            size="xs"
+            variant="ghost"
+            label={t("settings.shortcuts.screenshotTranslate")}
+            onPress={() => props.onScreenshotTranslate?.()}
+            class="shrink-0"
+          />
+        </If>
+      </If>
+      <If when={hasSourceText() && !isSourceCollapsed()}>
+        <View class="ml-auto shrink-0 flex-row items-center gap-0.5">
+          <Text
+            testID="quick-translate-source-count"
+            accessibilityLabel={t("quickTranslate.sourceCharacters", {
+              count: sourceCharacterCount(),
+            })}
+            class="shrink-0 text-xs tabular-nums text-muted-foreground"
+          >
+            {sourceCharacterCount()}
+          </Text>
+          {renderSourceCollapseToggle()}
+        </View>
+      </If>
+    </>
+  );
+
   const renderSourceStatus = () => (
-    <If when={hasSourceToolbar()}>
-      <View testID="quick-translate-source-toolbar" class="mt-2 flex-row items-center gap-1.5">
-        <If when={hasSpeakableSource()}>
-          {/* Pull the 24pt button left 4pt so the speaker glyph aligns with the px-4 spine. */}
-          <View class="-ml-1 shrink-0">
-            <SpeakerButton
-              testID="quick-translate-speak-source"
-              control={speechControl("source")}
-              onPress={() => toggleSpeech("source")}
-            />
-          </View>
-          <If when={sourceSpeechError() !== null}>
-            <Text
-              testID="quick-translate-speak-source-error"
-              role="alert"
-              class="min-w-0 flex-1 text-xs text-destructive-ink"
-            >
-              {sourceSpeechError() ?? ""}
-            </Text>
-          </If>
-        </If>
-        <If when={showSourceDictionaryAction()}>
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <If when={Boolean(sourceDictionaryPhonetic())}>
-              <Text
-                testID="quick-translate-source-phonetic"
-                class="min-w-0 shrink truncate text-xs text-muted-foreground"
-              >
-                {sourceDictionaryPhonetic()}
-              </Text>
-            </If>
-            <View
-              testID="quick-translate-dictionary-open"
-              role="link"
-              focusable
-              accessibilityLabel={t("dictionary.seeDictionary")}
-              class={`shrink-0 cursor-pointer rounded-sm px-0.5 py-0.5 hover:opacity-80 active:opacity-65 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
-              onPress={() => {
-                closeSentencePopover("cancel");
-                selection.clear();
-                props.session.handleOpenSourceDictionary();
-              }}
-            >
-              <Text class="text-xs text-muted-foreground underline">
-                {t("dictionary.seeDictionary")}
-              </Text>
-            </View>
-          </View>
-        </If>
-        <If when={showOcrError()}>
-          <Text
-            testID="quick-translate-ocr-status"
-            role="alert"
-            class="min-w-0 flex-1 text-xs text-destructive-ink"
-          >
-            {ocrMessage() ?? ""}
-          </Text>
-        </If>
-        <If when={showOcrBusy()}>
-          <View
-            testID="quick-translate-ocr-busy"
-            accessibilityLiveRegion="polite"
-            accessibilityState={{ busy: true }}
-            class="min-w-0 flex-1 flex-row items-center gap-1.5"
-          >
-            {/* Runtime style drives native UI-thread pulse on the recognition mark. */}
-            <View style={{ opacity: ocrStatusOpacity }} class="shrink-0">
-              <Icon name="mdi:text-recognition" tone="brand" class="size-3.5" />
-            </View>
-            <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {t("quickTranslate.ocrRecognizing")}
-            </Text>
-          </View>
-        </If>
-        <If when={!showOcrError() && !showOcrBusy() && selectionMessage() !== null}>
-          <Text
-            testID="quick-translate-selection-status"
-            role={selectionFeedback() === "unavailable" ? "alert" : undefined}
-            class={`min-w-0 flex-1 text-xs ${
-              selectionFeedback() === "unavailable"
-                ? "text-destructive-ink"
-                : "truncate text-muted-foreground"
-            }`}
-          >
-            {selectionMessage() ?? ""}
-          </Text>
-          <If
-            when={
-              selectionFeedback() === "unavailable" && props.onScreenshotTranslate !== undefined
-            }
-          >
-            <Button
-              testID="quick-translate-selection-screenshot"
-              size="xs"
-              variant="ghost"
-              label={t("settings.shortcuts.screenshotTranslate")}
-              onPress={() => props.onScreenshotTranslate?.()}
-              class="shrink-0"
-            />
-          </If>
-        </If>
-        <If when={hasSourceText()}>
-          <View class="ml-auto shrink-0 flex-row items-center gap-0.5">
-            <Text
-              testID="quick-translate-source-count"
-              accessibilityLabel={t("quickTranslate.sourceCharacters", {
-                count: sourceCharacterCount(),
-              })}
-              class="shrink-0 text-xs tabular-nums text-muted-foreground"
-            >
-              {sourceCharacterCount()}
-            </Text>
-            <Button
-              testID="quick-translate-collapse-source"
-              size="icon-xs"
-              variant="ghost"
-              tooltip={
-                isSourceCollapsed()
-                  ? t("quickTranslate.editSource")
-                  : t("quickTranslate.collapseSource")
-              }
-              accessibilityLabel={
-                isSourceCollapsed()
-                  ? t("quickTranslate.editSource")
-                  : t("quickTranslate.collapseSource")
-              }
-              onPress={() => {
-                if (isSourceCollapsed()) {
-                  expandSource();
-                  return;
-                }
-                log.info("collapse");
-                props.session.setSourceCollapsed(true);
-              }}
-            >
-              <Icon
-                name={isSourceCollapsed() ? "mdi:pencil" : "mdi:arrow-collapse"}
-                tone="muted-foreground"
-                class="size-3.5"
-              />
-            </Button>
-          </View>
-        </If>
+    <If when={isSourceCollapsed() ? hasCollapsedSourceNotice() : hasSourceToolbar()}>
+      <View
+        testID="quick-translate-source-toolbar"
+        class={`${isSourceCollapsed() ? "mt-1.5" : "mt-2"} flex-row items-center gap-1.5`}
+      >
+        {renderSourceToolbarContent()}
       </View>
     </If>
   );
 
   return (
     <View class="bg-surface-subtle">
-      <View testID="quick-translate-source-section" class="bg-background px-4 pt-4 pb-3">
+      <View
+        testID="quick-translate-source-section"
+        class={
+          isSourceCollapsed() ? "bg-surface-subtle px-4 py-2" : "bg-background px-4 pt-3.5 pb-2.5"
+        }
+      >
         <View
           class={`flex-row justify-between gap-2 ${isSourceCollapsed() ? "items-center" : "items-start"}`}
         >
           <If when={isSourceCollapsed()}>
-            <Button
-              testID="quick-translate-source-preview"
-              variant="ghost"
-              size="row"
-              accessibilityLabel={t("quickTranslate.editSource")}
-              class="h-8 min-h-0 min-w-0 flex-1 justify-start rounded-lg bg-surface-subtle px-2.5 hover:bg-accent"
-              onPress={() => expandSource()}
-            >
-              <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-                <Text class="min-w-0 flex-1 truncate text-sm text-foreground">
-                  {sourceFirstLine()}
+            <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+              <Button
+                testID="quick-translate-source-preview"
+                variant="ghost"
+                size="row"
+                accessibilityLabel={t("quickTranslate.editSource")}
+                class={`-ml-1.5 h-7 min-h-0 min-w-0 justify-start rounded-md bg-transparent px-1.5 hover:bg-accent ${
+                  showSourceDictionaryAction() && Boolean(sourceDictionaryPhonetic())
+                    ? "shrink"
+                    : "flex-1"
+                }`}
+                onPress={() => expandSource()}
+              >
+                <View class="min-w-0 shrink flex-row items-center gap-1.5">
+                  <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
+                    {sourceFirstLine()}
+                  </Text>
+                  <If when={sourceHasMultipleLines()}>
+                    <Icon
+                      name="mdi:chevron-down"
+                      tone="muted-foreground"
+                      class="size-3.5 shrink-0"
+                    />
+                  </If>
+                </View>
+              </Button>
+              <If when={showSourceDictionaryAction() && Boolean(sourceDictionaryPhonetic())}>
+                <Text
+                  testID="quick-translate-source-phonetic"
+                  class="min-w-0 shrink truncate text-xs text-muted-foreground"
+                >
+                  {sourceDictionaryPhonetic()}
                 </Text>
-                <If when={sourceHasMultipleLines()}>
-                  <Icon name="mdi:chevron-down" tone="muted-foreground" class="size-3.5 shrink-0" />
-                </If>
-              </View>
-            </Button>
+              </If>
+            </View>
           </If>
           {/* Windows can lose RichEditor focus notifications when a preview replaces its input. */}
           <If when={useRichEditor || !isSourceCollapsed()}>
@@ -2404,7 +2440,20 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
               </If>
             </View>
           </If>
-          {renderSourceActions()}
+          <If when={isSourceCollapsed()} else={renderSourceActions()}>
+            <View class="-mr-1 shrink-0 flex-row items-center gap-0.5">
+              <If when={showSourceDictionaryAction()}>{renderSourceDictionaryButton()}</If>
+              <If when={hasSpeakableSource()}>
+                <SpeakerButton
+                  testID="quick-translate-speak-source"
+                  control={speechControl("source")}
+                  onPress={() => toggleSpeech("source")}
+                />
+              </If>
+              {renderSourceCollapseToggle()}
+              {renderSourceActions()}
+            </View>
+          </If>
         </View>
         {renderSourceStatus()}
       </View>
@@ -2486,7 +2535,7 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
       </If>
 
       <If when={!showingHistory() && props.session.cards().length > 0}>
-        <View testID="quick-translate-stream" class="border-t border-border/70 bg-surface-subtle">
+        <View testID="quick-translate-stream" class="border-t border-border/50 bg-surface-subtle">
           <Each of={props.session.cards()} key={(card) => card.id}>
             {(card, index) => {
               const cardId = () => card().id;
@@ -2501,8 +2550,10 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                     cardReorder.setSlot(cardId(), bounds.origin.y, bounds.size.height);
                   }}
                   style={{ translate: [0, cardReorder.offset(cardId())] }}
-                  class="border-b border-border/70 bg-surface-subtle"
+                  class="border-b border-border/50"
                   classList={{
+                    "bg-background": !card().collapsed,
+                    "bg-surface-subtle": card().collapsed,
                     "border-b-0": index() === props.session.cards().length - 1,
                     "z-10 cursor-grabbing bg-card! border-primary":
                       cardReorder.dragging() === cardId(),

@@ -194,8 +194,8 @@ function PopupSessionView(
             selectionMenu={selection.selectionMenu()}
           />
         }
+        footer={<QuickTranslateFooter session={session} />}
       />
-      <QuickTranslateFooter session={session} />
     </Card>
   );
 }

@@ -38,7 +38,7 @@ function HistoryResultCard(props: {
 
   return (
     <View
-      class="gap-2 border-b border-border/70 bg-surface-subtle px-4 py-3"
+      class="gap-2 border-b border-border/50 bg-background px-4 py-3"
       classList={{ "border-b-0": props.last }}
       testID="quick-translate-history-result"
     >
@@ -92,7 +92,7 @@ export function QuickTranslateHistoryResults(props: {
 }) {
   return (
     <View
-      class="border-t border-border/70 bg-surface-subtle"
+      class="border-t border-border/50 bg-surface-subtle"
       testID="quick-translate-history-results"
     >
       <Each

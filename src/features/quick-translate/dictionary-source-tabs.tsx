@@ -191,7 +191,7 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
       <View
         testID={`${props.testIdPrefix}-rule`}
         accessibilityElementsHidden={true}
-        class="pointer-events-none absolute right-0 bottom-0 left-0 h-px bg-border/70"
+        class="pointer-events-none absolute right-0 bottom-0 left-0 h-px bg-border/50"
       />
       <View class="relative -ml-2 min-w-0 flex-1 overflow-hidden">
         <Scroll
@@ -233,10 +233,10 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
                       layoutVersion.update((version) => version + 1);
                     }
                   }}
-                  class={`group shrink-0 rounded-t-sm px-2 pt-1.5 pb-2 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
+                  class={`group shrink-0 rounded-t-sm px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-ring ${motion.navigationFeedback}`}
                 >
                   <Text
-                    class={`line-clamp-1 text-sm ${motion.navigationFeedback} ${
+                    class={`line-clamp-1 text-xs ${motion.navigationFeedback} ${
                       chosen(item().index)
                         ? "font-medium text-foreground"
                         : "text-muted-foreground group-hover:text-foreground"
@@ -260,10 +260,10 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
 
       <Select
         testID={`${props.testIdPrefix}-switcher`}
-        variant="pill-muted"
+        variant="ghost-chip"
         placement="bottom"
         align="end"
-        class="shrink-0"
+        class="-mr-1.5 shrink-0"
         popupClass="w-56 max-w-64"
         items={selectItems()}
         value={String(props.selected)}

@@ -267,7 +267,7 @@ function QuickTranslateWindowBody(props: {
       MIN_DICTIONARY_ASIDE_HEIGHT,
       Math.min(
         MAX_DICTIONARY_ASIDE_HEIGHT,
-        Math.floor(workHeight - headerHeight() - footerHeight() - ROOT_BORDER_HEIGHT),
+        Math.floor(workHeight - headerHeight() - ROOT_BORDER_HEIGHT),
       ),
     );
   };
@@ -410,7 +410,7 @@ function QuickTranslateWindowBody(props: {
         if (widthFitPending() || !layoutReady) return;
       }
       waitingForSplitLayout = false;
-      const height = header + Math.max(content.height, asideHeight) + footer + ROOT_BORDER_HEIGHT;
+      const height = header + Math.max(content.height + footer, asideHeight) + ROOT_BORDER_HEIGHT;
       props.controller.traceHeightFit("fit-measured", {
         fitId: id,
         header,
@@ -437,12 +437,12 @@ function QuickTranslateWindowBody(props: {
         testID="quick-translate-header"
         onLayout={({ bounds }) => headerHeight.set(bounds.size.height)}
         desktop={{ windowDrag: true }}
-        class="shrink-0 flex-row items-center justify-between gap-1 border-b border-border/70 bg-background"
-        // Native caption insets leave room for system buttons; 16 pt matches the px-4 body padding.
+        class="shrink-0 flex-row items-center justify-between gap-1 border-b border-border/50 bg-background"
+        // Native caption insets leave room for system buttons; 16 pt matches the px-4 body spine, 12 pt aligns the trailing size-7 icon glyph.
         style={{
           height: Math.max(44, caption().height),
           paddingLeft: caption().left + 16,
-          paddingRight: caption().right + 16,
+          paddingRight: caption().right + 12,
         }}
       >
         <View desktop={{ windowDrag: false }} class="min-w-0 shrink flex-row items-center">
@@ -635,10 +635,12 @@ function QuickTranslateWindowBody(props: {
             windowVisible={windowVisible}
           />
         }
+        footer={
+          <View class="shrink-0" onLayout={({ bounds }) => footerHeight.set(bounds.size.height)}>
+            <QuickTranslateFooter session={session} windowVisible={windowVisible} />
+          </View>
+        }
       />
-      <View class="shrink-0" onLayout={({ bounds }) => footerHeight.set(bounds.size.height)}>
-        <QuickTranslateFooter session={session} windowVisible={windowVisible} />
-      </View>
     </View>
   );
 }

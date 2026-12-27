@@ -9,8 +9,8 @@ import type {
 export type TranslationOutputSize = "default" | "sm";
 
 const OUTPUT_CLASS: Record<TranslationOutputSize, string> = {
-  default: "text-base leading-relaxed text-card-foreground",
-  sm: "text-sm leading-relaxed text-card-foreground",
+  default: "text-sm leading-relaxed text-card-foreground",
+  sm: "text-xs leading-relaxed text-card-foreground",
 };
 
 export function translationOutputClass(size: TranslationOutputSize = "default"): string {

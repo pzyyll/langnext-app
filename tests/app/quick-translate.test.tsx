@@ -5308,9 +5308,11 @@ test("dictionary window: docks drawer between scroll and footer, supports histor
   if (scrollLayout && drawerLayout && footerLayout) {
     expect(Math.abs(scrollLayout.width - closedScrollWidth)).toBeLessThanOrEqual(4);
     expect(Math.abs(drawerLayout.y - scrollLayout.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(drawerLayout.height - scrollLayout.height)).toBeLessThanOrEqual(2);
+    expect(
+      Math.abs(drawerLayout.y + drawerLayout.height - (footerLayout.y + footerLayout.height)),
+    ).toBeLessThanOrEqual(2);
     expect(drawerLayout.x).toBeGreaterThanOrEqual(scrollLayout.x + scrollLayout.width - 1);
-    expect(footerLayout.y).toBeGreaterThanOrEqual(drawerLayout.y + drawerLayout.height - 1);
+    expect(footerLayout.x + footerLayout.width).toBeLessThanOrEqual(drawerLayout.x + 1);
   }
   const winState = app.window("quick-translate").state()!;
   expect(winState.contentBounds.size.height).toBeLessThanOrEqual(760);
@@ -5408,13 +5410,13 @@ test("dictionary window: widens without growing while a short entry loads", asyn
   await app.type("id:quick-translate-source", "focus");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().includes(translation));
-  await app.waitFor("role:link[See dictionary]");
+  await app.waitFor("role:button[See dictionary]");
   await app.clock!.runFor(100);
   const popupSize = () => app.window("quick-translate").state()!.contentBounds.size;
   const closed = popupSize();
 
   delayDrawerLookup = true;
-  await app.press("role:link[See dictionary]");
+  await app.press("role:button[See dictionary]");
   await app.waitFor("id:quick-translate-dictionary-drawer-loading");
   await app.waitUntil(() => popupSize().width > closed.width);
   expect(popupSize().height).toBeLessThanOrEqual(closed.height + 1);
@@ -5540,9 +5542,9 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "produce");
   await app.keyboard.press("enter");
-  await app.waitFor("role:link[See dictionary]");
+  await app.waitFor("role:button[See dictionary]");
   const closedWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
-  await app.press("role:link[See dictionary]");
+  await app.press("role:button[See dictionary]");
   await app.waitFor(
     "id:quick-translate-dictionary-drawer >> text:Actions can produce lasting results.",
   );
@@ -5563,9 +5565,11 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   const tallScroll = app.layout("id:quick-translate-scroll")!;
   const tallDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   expect(Math.abs(tallDrawer.y - tallScroll.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(tallDrawer.height - tallScroll.height)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(tallDrawer.y + tallDrawer.height - (footerLayout.y + footerLayout.height)),
+  ).toBeLessThanOrEqual(2);
   expect(tallDrawer.x).toBeGreaterThanOrEqual(tallScroll.x + tallScroll.width - 1);
-  expect(Math.abs(footerLayout.y - (tallDrawer.y + tallDrawer.height))).toBeLessThanOrEqual(1);
+  expect(footerLayout.x + footerLayout.width).toBeLessThanOrEqual(tallDrawer.x + 1);
 
   // Switching in-place via drill-down to a short entry converges height immediately, and Back restores tall height.
   await app.waitFor("id:quick-translate-dictionary-drawer-synonym-yield");
@@ -5580,8 +5584,11 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   );
   const drillDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const drillScroll = app.layout("id:quick-translate-scroll")!;
+  const drillFooter = app.layout("id:quick-translate-footer")!;
   expect(Math.abs(drillDrawer.y - drillScroll.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(drillDrawer.height - drillScroll.height)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(drillDrawer.y + drillDrawer.height - (drillFooter.y + drillFooter.height)),
+  ).toBeLessThanOrEqual(2);
   expect(drillDrawer.x).toBeGreaterThanOrEqual(drillScroll.x + drillScroll.width - 1);
 
   await app.press("id:quick-translate-dictionary-drawer-back");
@@ -5599,8 +5606,8 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "brief");
   await app.keyboard.press("enter");
-  await app.waitFor("role:link[See dictionary]");
-  await app.press("role:link[See dictionary]");
+  await app.waitFor("role:button[See dictionary]");
+  await app.press("role:button[See dictionary]");
   await app.waitFor("id:quick-translate-dictionary-drawer >> text:简短的");
 
   await app.waitUntil(
@@ -5612,8 +5619,11 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   );
   const shortDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const shortScroll = app.layout("id:quick-translate-scroll")!;
+  const shortFooter = app.layout("id:quick-translate-footer")!;
   expect(Math.abs(shortDrawer.y - shortScroll.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(shortDrawer.height - shortScroll.height)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(shortDrawer.y + shortDrawer.height - (shortFooter.y + shortFooter.height)),
+  ).toBeLessThanOrEqual(2);
   expect(shortDrawer.x).toBeGreaterThanOrEqual(shortScroll.x + shortScroll.width - 1);
   expect(Math.abs(shortDrawer.width - resizedAsideWidth)).toBeLessThanOrEqual(4);
 
@@ -5644,11 +5654,14 @@ test("dictionary window: converges tall preference on shorter entry and fits ove
   const overflowWinHeight = app.window("quick-translate").state()!.contentBounds.size.height;
   const overflowDrawer = app.layout("id:quick-translate-dictionary-drawer")!;
   const overflowScroll = app.layout("id:quick-translate-scroll")!;
+  const overflowFooter = app.layout("id:quick-translate-footer")!;
   const overflowCard = app.layout("id:quick-translate-card-card-1")!;
   expect(overflowWinHeight).toBeLessThanOrEqual(workHeight);
   expect(overflowCard.height).toBeGreaterThan(overflowScroll.height);
   expect(Math.abs(overflowDrawer.y - overflowScroll.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(overflowDrawer.height - overflowScroll.height)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(overflowDrawer.y + overflowDrawer.height - (overflowFooter.y + overflowFooter.height)),
+  ).toBeLessThanOrEqual(2);
   expect(overflowDrawer.x).toBeGreaterThanOrEqual(overflowScroll.x + overflowScroll.width - 1);
 });
 
@@ -5837,7 +5850,7 @@ test("quick anki dictionary: adds drawer entry with context sentence, hides when
   await disabledApp.waitFor("id:quick-translate-source");
   await disabledApp.type("id:quick-translate-source", "ephemeral");
   await disabledApp.keyboard.press("enter");
-  await disabledApp.waitFor("role:link[See dictionary]");
+  await disabledApp.waitFor("role:button[See dictionary]");
   expect(disabledApp.shows("id:quick-translate-source-phonetic")).toBe(false);
   await disabledApp.press("id:quick-translate-dictionary-open");
   await disabledApp.waitFor("id:quick-translate-dictionary-drawer-phonetics >> text:/ɪˈfɛmərəl/");
@@ -6021,7 +6034,7 @@ test("quick keep-alive: restores dictionary drawer, drill-down stack, resized wi
   await app.type("id:quick-translate-source", "ephemeral");
   await app.keyboard.press("enter");
   await app.waitFor("id:quick-translate-card-card-1 >> text:短暂的");
-  await app.waitFor("role:link[See dictionary]");
+  await app.waitFor("role:button[See dictionary]");
 
   // Open back-translation and add card result to Anki.
   await app.press("id:quick-translate-card-card-1 >> id:quick-translate-back-translate");

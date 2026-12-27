@@ -674,7 +674,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
         <View class="shrink-0" onLayout={({ bounds }) => topSectionHeight.set(bounds.size.height)}>
           <View
             testID="quick-translate-dictionary-drawer-header"
-            class="flex-row items-center justify-between gap-2 px-4 pt-3 pb-1.5"
+            class="flex-row items-center justify-between gap-2 px-4 py-2"
           >
             <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
               <If when={(props.state.canGoBack || linkSteps().length > 0) && keepsDrawerActions()}>
@@ -709,7 +709,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               </If>
             </View>
 
-            <View class="shrink-0 flex-row items-center gap-0.5">
+            <View class="-mr-1 shrink-0 flex-row items-center gap-0.5">
               <If when={keepsDrawerActions()}>
                 <Button
                   testID="quick-translate-dictionary-drawer-promote"
@@ -773,7 +773,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
         <If when={(compareTabs()?.length ?? 0) > 1}>
           <View
-            class="shrink-0 border-b border-border/70 px-4"
+            class="shrink-0 border-b border-border/50 px-4"
             onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
           >
             <DictionarySourceTabs
@@ -789,7 +789,7 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
 
         <If when={compareTabs() === null && effectiveEntries().length > 1}>
           <View
-            class="shrink-0 border-b border-border/70 px-4"
+            class="shrink-0 border-b border-border/50 px-4"
             onLayout={({ bounds }) => tabRowHeight.set(bounds.size.height)}
           >
             <DictionarySourceTabs
@@ -875,8 +875,8 @@ export function DockedDictionaryDrawer(props: DockedDictionaryDrawerProps) {
               <View
                 class={
                   (compareTabs()?.length ?? 0) > 1 || effectiveEntries().length > 1
-                    ? "shrink-0 px-4 pt-2 pb-3"
-                    : "shrink-0 px-4 pt-1 pb-3"
+                    ? "shrink-0 px-4 pt-2.5 pb-4"
+                    : "shrink-0 px-4 pt-1.5 pb-4"
                 }
                 onLayout={({ bounds }) => bodyContentHeight.set(bounds.size.height)}
               >
