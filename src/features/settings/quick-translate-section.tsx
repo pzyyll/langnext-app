@@ -10,6 +10,7 @@ import { Icon } from "../../components/ui/icon";
 import { Menu, MenuSeparator } from "../../components/ui/menu";
 import { Progress } from "../../components/ui/progress";
 import { Switch } from "../../components/ui/switch";
+import { toast } from "../../components/ui/toast";
 import { embeddingChoices, type EmbeddingChoice } from "../models/embeddings";
 import { SentenceAlignmentNative } from "langnext-native";
 import { formatModelMegabytes } from "../../services/model-download";
@@ -106,7 +107,6 @@ export function QuickTranslateWindowCard(props: {
     });
   };
   const removeDialogOpen = signal(false);
-  const openFolderFailed = signal(false);
   const menuWidth = signal(0);
   const local = () => !sentenceAlignmentPaused() && !sentenceAlignmentChoice();
   const selectedChoice = () => sentenceAlignmentChoice();
@@ -177,14 +177,13 @@ export function QuickTranslateWindowCard(props: {
   })();
 
   const openModelFolder = async () => {
-    openFolderFailed.set(false);
     let opened = false;
     try {
       opened = await SentenceAlignmentNative.openSemanticModelFolder();
     } catch {
       opened = false;
     }
-    if (!opened) openFolderFailed.set(true);
+    if (!opened) toast.error(t("settings.quickTranslate.openModelFolderFailed"));
   };
 
   const handleSwitchChange = async (checked: boolean) => {
@@ -572,15 +571,6 @@ export function QuickTranslateWindowCard(props: {
                 </Button>
               </View>
             </View>
-          </If>
-          <If when={openFolderFailed()}>
-            <Text
-              testID="settings-alignment-open-folder-error"
-              role="alert"
-              class="text-xs text-destructive-ink"
-            >
-              {t("settings.quickTranslate.openModelFolderFailed")}
-            </Text>
           </If>
           <If when={alignmentRemovalFailed()}>
             <Text role="alert" class="text-xs text-destructive-ink">

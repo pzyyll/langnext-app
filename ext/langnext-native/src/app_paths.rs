@@ -27,7 +27,7 @@ impl AppPathsNative {
             );
             return false;
         }
-        match platform_open_path(&folder) {
+        match platform_open_folder_path(&folder) {
             Ok(()) => true,
             Err(error) => {
                 log::warn!(
@@ -73,7 +73,7 @@ pub(crate) fn open_existing_folder_path(folder: &std::path::Path) -> bool {
         log::warn!("There is no folder to open at `{}`.", folder.display());
         return false;
     }
-    match platform_open_path(folder) {
+    match platform_open_folder_path(folder) {
         Ok(()) => true,
         Err(error) => {
             log::warn!("Could not open the folder `{}`: {error}", folder.display());
@@ -228,6 +228,34 @@ fn platform_open_text_path(target: &std::path::Path) -> Result<(), String> {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn platform_open_text_path(_target: &std::path::Path) -> Result<(), String> {
     Err("Only Windows and macOS open paths in the system shell.".to_owned())
+}
+
+#[cfg(windows)]
+fn platform_open_folder_path(folder: &std::path::Path) -> Result<(), String> {
+    // Explorer opens the folder directly without the COM requirements of ShellExecuteW.
+    match std::process::Command::new("explorer.exe")
+        .arg(folder)
+        .spawn()
+    {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            log::warn!(
+                "Could not start Explorer for `{}`: {error}; falling back to the shell.",
+                folder.display()
+            );
+            platform_open_path(folder)
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_open_folder_path(folder: &std::path::Path) -> Result<(), String> {
+    platform_open_path(folder)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn platform_open_folder_path(_folder: &std::path::Path) -> Result<(), String> {
+    Err("Only Windows and macOS open folders in the system shell.".to_owned())
 }
 
 #[cfg(windows)]

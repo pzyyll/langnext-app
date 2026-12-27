@@ -77,10 +77,11 @@ test("alignment picker: offline model uses the grouped picker and links to chann
   await app.waitFor("id:settings-alignment-open-folder");
   await app.press("id:settings-alignment-open-folder");
   await app.waitUntil(() => openFolderCalls === 1);
-  expect(app.shows("id:settings-alignment-open-folder-error")).toBe(false);
+  expect(app.shows("id:toast-destructive")).toBe(false);
   openFolderResult = false;
   await app.press("id:settings-alignment-open-folder");
-  await app.waitFor("id:settings-alignment-open-folder-error");
+  await app.waitFor("id:toast-destructive");
+  expect(app.texts()).toContain("Could not open the model folder.");
 
   await app.press("id:settings-alignment-choice");
   await app.waitFor("id:settings-alignment-option-local");
