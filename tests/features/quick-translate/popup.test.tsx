@@ -238,6 +238,10 @@ test("quick popup: collapses a non-empty source into a one-line preview and retu
   // Collapsed: one preview line, the source actions stay, and no translation starts.
   await app.press("id:quick-translate-collapse-source");
   await app.waitFor("id:quick-translate-source-preview");
+  const preview = app.layout("id:quick-translate-source-preview")!;
+  const chevron = app.layout("id:quick-translate-source-chevron")!;
+  const inset = preview.x + preview.width - (chevron.x + chevron.width);
+  expect(Math.abs(inset - 6)).toBeLessThanOrEqual(1);
   expect(app.shows("id:quick-translate-source")).toBe(false);
   expect(app.texts()).toContain("First line");
   expect(app.texts()).not.toContain("Second line");

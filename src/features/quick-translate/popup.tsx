@@ -2309,16 +2309,14 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
                 }`}
                 onPress={() => expandSource()}
               >
-                <View class="min-w-0 shrink flex-row items-center gap-1.5">
+                <View class="min-w-0 shrink grow flex-row items-center justify-between gap-1.5">
                   <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">
                     {sourceFirstLine()}
                   </Text>
                   <If when={sourceHasMultipleLines()}>
-                    <Icon
-                      name="mdi:chevron-down"
-                      tone="muted-foreground"
-                      class="size-3.5 shrink-0"
-                    />
+                    <View testID="quick-translate-source-chevron" class="shrink-0">
+                      <Icon name="mdi:chevron-down" tone="muted-foreground" class="size-3.5" />
+                    </View>
                   </If>
                 </View>
               </Button>
