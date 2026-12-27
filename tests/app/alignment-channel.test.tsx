@@ -88,6 +88,10 @@ test("alignment picker: offline model uses the grouped picker and links to chann
   await app.waitFor("id:settings-alignment-option-emb");
   expect(app.texts()).toContain("OpenAI");
   expect(app.texts()).toContain("text-embedding-3-small");
+  const option = app.layout("id:settings-alignment-option-local")!;
+  const manage = app.layout("id:settings-alignment-manage-models")!;
+  expect(option.x).toBe(manage.x);
+  expect(option.width).toBe(manage.width);
   await app.press("id:settings-alignment-manage-models");
   await app.waitFor("id:models-section");
   expect(app.shows("id:settings-page")).toBe(false);

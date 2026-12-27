@@ -65,7 +65,7 @@ function SemanticChoiceItem(props: {
       role="menuitemradio"
       accessibilityLabel={props.label}
       onSelect={() => props.onSelect()}
-      class={`group flex-row items-center justify-between gap-2.5 rounded px-3 py-2 hover:bg-accent focus:bg-accent active:bg-border checked:bg-brand-soft disabled:opacity-50 ${motion.navigationFeedback}`}
+      class={`group mx-1 flex-row items-center justify-between gap-2.5 rounded px-2 py-2 hover:bg-accent focus:bg-accent active:bg-border checked:bg-brand-soft disabled:opacity-50 ${motion.navigationFeedback}`}
     >
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground group-checked:font-semibold group-checked:text-brand">
         {props.label}
@@ -350,7 +350,7 @@ export function QuickTranslateWindowCard(props: {
                 </Each>
                 <If when={props.onManageModels !== undefined}>
                   <>
-                    <MenuSeparator class="my-1" />
+                    <MenuSeparator class="mx-1 my-1" />
                     <BaseMenuItem
                       testID="settings-alignment-manage-models"
                       accessibilityLabel={t("settings.quickTranslate.manageModels")}
