@@ -13,6 +13,7 @@ test("html drawer: a local hit opens the read-only HTML entry", async () => {
   await app.waitFor("id:quick-translate-dictionary-drawer-source", { timeout: 20_000 });
   expect(app.texts()).toContain("Langnext Test Dictionary");
   await app.waitFor("id:quick-translate-dictionary-full-entry-webview", { timeout: 20_000 });
+  expect(app.shows("id:quick-translate-dictionary-full-entry-loading")).toBe(false);
   const card = app.layout("id:quick-translate-dictionary-full-entry")!;
   const web = app.layout("id:quick-translate-dictionary-full-entry-webview")!;
   expect(web.x).toBeGreaterThan(card.x);

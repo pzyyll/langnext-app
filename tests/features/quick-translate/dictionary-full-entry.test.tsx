@@ -59,6 +59,16 @@ test("full entry: dark mode keeps the drawer entry on the light surface", async 
   expect(app.texts()).toContain("Light entry");
 });
 
+test("full entry: loading stays visible until the drawer document reports its height", async () => {
+  const app = await open("./__tests__/dictionary-notice-stability-app.tsx", {
+    ...VIEWPORT,
+    platform: "windows",
+  });
+  await app.waitUntil(() => app.texts().includes("1"));
+  // The headless WebView never reports a measured document.
+  expect(app.shows("id:quick-translate-dictionary-full-entry-loading")).toBe(true);
+});
+
 test("full entry: sibling tab state updates do not reload the active HTML document", async () => {
   const app = await open("./__tests__/dictionary-notice-stability-app.tsx", {
     ...VIEWPORT,

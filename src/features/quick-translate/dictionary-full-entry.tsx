@@ -32,6 +32,7 @@ import {
 } from "./dictionary-document";
 
 const READY_TIMEOUT_MS = 2_000;
+const DRAWER_READY_TIMEOUT_MS = 10_000;
 
 export {
   FULL_ENTRY_JAVASCRIPT_APPROVED,
@@ -109,7 +110,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const inlineError = signal<string | null>(null);
   const rootTop = signal(0);
   const webTop = signal(0);
-  const readyTick = signal(0);
+  const readyDocumentId = signal<string | null>(null);
   const shellCommand = signal<{ documentId: string; script: string } | null>(null);
   let shellCommandRevision = 0;
   const audio = props.audio ?? createDictionaryAudio();
@@ -119,7 +120,6 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   let soundRequest = 0;
   let loadedKey: string | null = null;
   let disposed = false;
-  let readyDocumentId: string | null = null;
   let pendingAnchor: string | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -127,6 +127,13 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     const list = steps();
     return list.length > 0 ? list[list.length - 1]! : null;
   };
+
+  const drawerReady = () =>
+    phase() === "ready" &&
+    readyDocumentId() === activeStep()?.document.documentId &&
+    contentHeight() > 0;
+  const loading = () =>
+    phase() === "loading" || (props.readOnly && phase() === "ready" && !drawerReady());
 
   const linkedStep = () => {
     const step = activeStep();
@@ -139,7 +146,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     props.readOnly
       ? {
           backgroundColor: props.theme.background,
-          ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
+          height: drawerReady() ? contentHeight() : 0,
         }
       : undefined;
 
@@ -178,11 +185,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   const scheduleReadyTimeout = (stepGeneration: number, documentId: string) => {
     clearReadyTimer();
-    readyTimer = setTimeout(() => {
-      readyTimer = undefined;
-      if (stepGeneration !== generation || readyDocumentId === documentId) return;
-      fallback("unavailable");
-    }, READY_TIMEOUT_MS);
+    readyTimer = setTimeout(
+      () => {
+        readyTimer = undefined;
+        if (stepGeneration !== generation) return;
+        if (props.readOnly ? drawerReady() : readyDocumentId() === documentId) return;
+        fallback("unavailable");
+      },
+      props.readOnly ? DRAWER_READY_TIMEOUT_MS : READY_TIMEOUT_MS,
+    );
   };
 
   const load = async (reference: DictionaryFullEntryReference, push: boolean) => {
@@ -199,7 +210,6 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     }
     audio.stop();
     clearReadyTimer();
-    readyDocumentId = null;
     inlineError.set(null);
     try {
       const mode = props.readOnly ? "drawer" : "full";
@@ -233,9 +243,11 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         return;
       }
       const step = { reference, document, resourceKeys, resourcesOmitted };
+      readyDocumentId.set(null);
+      contentHeight.set(0);
       steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
-      if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
+      scheduleReadyTimeout(stepGeneration, document.documentId);
     } catch {
       if (stepGeneration !== generation) return;
       fallback("unavailable");
@@ -252,7 +264,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     clearReadyTimer();
     audio.stop();
     pendingAnchor = null;
-    readyDocumentId = null;
+    readyDocumentId.set(null);
     reportHeight(null);
     inlineError.set(null);
     const previous = list.at(-2)!;
@@ -329,6 +341,14 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     }
   };
 
+  const finishReady = () => {
+    clearReadyTimer();
+    props.onReady?.();
+    const anchor = pendingAnchor;
+    pendingAnchor = null;
+    if (anchor) scrollToAnchor(anchor);
+  };
+
   const onMessage = (event: { data: string }) => {
     const current = activeStep();
     if (!current) return;
@@ -339,17 +359,16 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
     if (!message) return;
     switch (message.type) {
       case "ready": {
-        readyDocumentId = message.documentId;
-        clearReadyTimer();
-        readyTick.update((value) => value + 1);
-        props.onReady?.();
-        const anchor = pendingAnchor;
-        pendingAnchor = null;
-        if (anchor) scrollToAnchor(anchor);
+        readyDocumentId.set(message.documentId);
+        if (!props.readOnly || drawerReady()) finishReady();
         return;
       }
       case "height":
-        if (props.readOnly) contentHeight.set(message.height);
+        if (props.readOnly && message.height > 0) {
+          const first = contentHeight() === 0;
+          contentHeight.set(message.height);
+          if (first && drawerReady()) finishReady();
+        }
         props.onContentHeight?.(message.height);
         return;
       case "entry":
@@ -380,13 +399,13 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
 
   effect(() => {
     const request = props.anchorRequest;
-    readyTick();
     if (!request || request.seq === sentAnchorSeq) return;
     const current = activeStep();
     if (
       phase() !== "ready" ||
       current === null ||
-      readyDocumentId !== current.document.documentId
+      readyDocumentId() !== current.document.documentId ||
+      (props.readOnly && !drawerReady())
     ) {
       return;
     }
@@ -465,11 +484,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       testID="quick-translate-dictionary-full-entry"
       class={
         props.readOnly
-          ? "w-full shrink-0 rounded-lg border border-border p-3"
+          ? drawerReady()
+            ? "w-full shrink-0 rounded-lg border border-border p-3"
+            : "w-full shrink-0 border border-transparent p-3"
           : "min-h-0 flex-1 flex-col"
       }
       // Match the padding to the document background.
-      style={props.readOnly ? { backgroundColor: props.theme.background } : undefined}
+      style={
+        props.readOnly && drawerReady() ? { backgroundColor: props.theme.background } : undefined
+      }
       onLayout={({ bounds }) => rootTop.set(bounds.origin.y)}
     >
       <If when={!props.readOnly}>
@@ -506,7 +529,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         </Text>
       </If>
 
-      <If when={phase() === "loading"}>
+      <If when={loading()}>
         <Text
           testID="quick-translate-dictionary-full-entry-loading"
           class="px-2 py-2 text-xs text-muted-foreground"
@@ -539,7 +562,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
               if (
                 phase() === "ready" &&
                 activeStep()?.document.documentId === id &&
-                readyDocumentId !== id
+                readyDocumentId() !== id
               ) {
                 fallback("unavailable");
               }
@@ -567,7 +590,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
             // A refused link does not replace an entry that has already loaded.
             if (
               event.code === "ERR_ACCESS_DENIED" &&
-              activeStep()?.document.documentId === readyDocumentId
+              activeStep()?.document.documentId === readyDocumentId()
             ) {
               return;
             }
