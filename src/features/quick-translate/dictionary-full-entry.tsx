@@ -89,7 +89,7 @@ export interface DictionaryFullEntryProps {
 
 export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
   return {
-    background: canvas === "drawer" ? token("card") : token("background"),
+    background: canvas === "drawer" ? token("surface-subtle") : token("background"),
     foreground: token("foreground"),
     mutedForeground: token("muted-foreground"),
     border: token("border"),
