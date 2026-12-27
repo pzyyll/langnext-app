@@ -373,36 +373,34 @@ export function EditModelDialog(props: EditModelDialogProps) {
               </FormField>
             </If>
 
-            <If when={!isEmbedding()}>
-              <FormField label={t("models.model.capabilities")}>
-                <View class="flex-row flex-wrap gap-4 pt-1">
-                  <Checkbox
-                    testID="edit-model-cap-text"
-                    label={t("models.capability.text")}
-                    checked={capText()}
-                    onChange={(checked) => capText.set(checked)}
-                  />
-                  <Checkbox
-                    testID="edit-model-cap-image"
-                    label={t("models.capability.image")}
-                    checked={capImage()}
-                    onChange={(checked) => capImage.set(checked)}
-                  />
-                  <Checkbox
-                    testID="edit-model-cap-pdf"
-                    label={t("models.capability.pdf")}
-                    checked={capPdf()}
-                    onChange={(checked) => capPdf.set(checked)}
-                  />
-                  <Checkbox
-                    testID="edit-model-cap-video"
-                    label={t("models.capability.video")}
-                    checked={capVideo()}
-                    onChange={(checked) => capVideo.set(checked)}
-                  />
-                </View>
-              </FormField>
-            </If>
+            <FormField label={t("models.model.capabilities")}>
+              <View class="flex-row flex-wrap gap-4 pt-1">
+                <Checkbox
+                  testID="edit-model-cap-text"
+                  label={t("models.capability.text")}
+                  checked={capText()}
+                  onChange={(checked) => capText.set(checked)}
+                />
+                <Checkbox
+                  testID="edit-model-cap-image"
+                  label={t("models.capability.image")}
+                  checked={capImage()}
+                  onChange={(checked) => capImage.set(checked)}
+                />
+                <Checkbox
+                  testID="edit-model-cap-pdf"
+                  label={t("models.capability.pdf")}
+                  checked={capPdf()}
+                  onChange={(checked) => capPdf.set(checked)}
+                />
+                <Checkbox
+                  testID="edit-model-cap-video"
+                  label={t("models.capability.video")}
+                  checked={capVideo()}
+                  onChange={(checked) => capVideo.set(checked)}
+                />
+              </View>
+            </FormField>
 
             <View class="flex-row gap-3">
               <FormField label={t("models.model.contextLimit")} class="min-w-0 flex-1">

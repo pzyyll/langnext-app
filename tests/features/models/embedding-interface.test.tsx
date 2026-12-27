@@ -39,12 +39,16 @@ test("embedding models show OpenAI Embeddings instead of chat API choices", asyn
   await app.waitFor("id:model-row-mxbai-embed-large");
   expect(app.shows("id:model-row-mxbai-embed-large >> text:OpenAI Embeddings")).toBe(true);
   expect(app.shows("id:model-row-mxbai-embed-large >> text:OpenAI Chat Completions")).toBe(false);
+  expect(app.shows("id:model-row-mxbai-embed-large >> text:Embedding")).toBe(false);
+  expect(app.shows("id:model-row-mxbai-embed-large >> label:Text")).toBe(true);
+  expect(app.shows("id:model-row-mxbai-embed-large >> label:Image")).toBe(true);
 
   await app.press("id:configure-model-mxbai-embed-large");
   await app.waitFor("id:edit-model-dialog");
   expect(app.shows("id:edit-model-dialog >> text:OpenAI Embeddings")).toBe(true);
   expect(app.shows("id:edit-model-api-select")).toBe(false);
-  expect(app.shows("id:edit-model-cap-text")).toBe(false);
+  expect(app.shows("id:edit-model-cap-text")).toBe(true);
+  expect(app.shows("id:edit-model-cap-image")).toBe(true);
   expect(app.shows("id:edit-model-thinking-levels-switch")).toBe(false);
 
   await app.press("id:edit-model-type-select");

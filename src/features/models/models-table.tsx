@@ -440,12 +440,7 @@ export function ModelsTable(props: ModelsTableProps) {
                       </If>
 
                       <TableCell class="w-24 shrink-0">
-                        <If
-                          when={isEmbeddingModel(model())}
-                          else={<CapabilityIcons capabilities={caps()} />}
-                        >
-                          <Badge label={t("models.model.embedding")} tone="neutral" />
-                        </If>
+                        <CapabilityIcons capabilities={caps()} />
                       </TableCell>
 
                       <TableCell class="w-20 shrink-0 flex-row items-center justify-end gap-1.5">
