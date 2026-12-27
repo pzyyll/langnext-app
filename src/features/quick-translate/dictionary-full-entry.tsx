@@ -53,6 +53,7 @@ export interface DictionaryAnchorRequest {
 }
 
 interface FullEntryStep {
+  background: string;
   reference: DictionaryFullEntryReference;
   document: IsolatedEntryDocument;
   resourceKeys?: string[];
@@ -88,7 +89,7 @@ export interface DictionaryFullEntryProps {
 
 export function dictionaryEntryTheme(canvas: "page" | "drawer" = "page"): EntryDocumentTheme {
   return {
-    background: canvas === "drawer" ? token("surface-subtle") : token("background"),
+    background: canvas === "drawer" ? token("card") : token("background"),
     foreground: token("foreground"),
     mutedForeground: token("muted-foreground"),
     border: token("border"),
@@ -135,7 +136,7 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   const entryViewStyle = () =>
     props.readOnly
       ? {
-          backgroundColor: token("surface-subtle"),
+          backgroundColor: activeStep()?.background,
           ...(contentHeight() > 0 ? { height: contentHeight() } : {}),
         }
       : undefined;
@@ -212,20 +213,15 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
       // reader does not mistake the asset-free article for the whole entry.
       let resourcesOmitted = rich.assetsDropped || (linked === undefined && rich.skippedAssets > 0);
       let resourceKeys = linked?.resourceKeys;
+      const theme = props.theme;
       let document = rich.oversize
         ? null
-        : buildIsolatedEntryDocument(
-            rich.html,
-            props.theme,
-            mode,
-            documentId,
-            linked?.resourceScheme,
-          );
+        : buildIsolatedEntryDocument(rich.html, theme, mode, documentId, linked?.resourceScheme);
       if (!document || "oversize" in document) {
         const plain = await runtime().renderEntry(reference.dictionary, reference.term, false);
         document = plain.oversize
           ? null
-          : buildIsolatedEntryDocument(plain.html, props.theme, mode, documentId);
+          : buildIsolatedEntryDocument(plain.html, theme, mode, documentId);
         if (linked) resourceKeys = [];
         resourcesOmitted = true;
       }
@@ -234,7 +230,13 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
         fallback("oversize");
         return;
       }
-      const step = { reference, document, resourceKeys, resourcesOmitted };
+      const step = {
+        reference,
+        document,
+        resourceKeys,
+        resourcesOmitted,
+        background: theme.background,
+      };
       steps.update((list) => (push ? [...list, step] : [step]));
       phase.set("ready");
       if (!props.readOnly) scheduleReadyTimeout(stepGeneration, document.documentId);
@@ -465,7 +467,13 @@ export function DictionaryFullEntry(props: DictionaryFullEntryProps) {
   return (
     <View
       testID="quick-translate-dictionary-full-entry"
-      class={props.readOnly ? "w-full shrink-0" : "min-h-0 flex-1 flex-col"}
+      class={
+        props.readOnly
+          ? "w-full shrink-0 rounded-lg border border-border p-3"
+          : "min-h-0 flex-1 flex-col"
+      }
+      // Keep the padding the same color as the loaded HTML until the entry changes.
+      style={props.readOnly ? { backgroundColor: activeStep()?.background } : undefined}
       onLayout={({ bounds }) => rootTop.set(bounds.origin.y)}
     >
       <If when={!props.readOnly}>
