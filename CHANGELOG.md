@@ -2,21 +2,21 @@
 
 ## [0.9.0](https://github.com/pzyyll/langnext-app/compare/v0.8.0...v0.9.0) (2026-12-27)
 
-
 ### Features
 
-* **ocr:** align PaddleOCR model download card with semantic model ([f4b974f](https://github.com/pzyyll/langnext-app/commit/f4b974f59c6dcbbe1df01e656b933780a132cc8c))
+* **PaddleOCR model management:** The PaddleOCR model card in Settings now matches the offline semantic model layout, showing a connecting state before downloads begin and adding **Open folder** to view the installed model directory in your system file manager and **Remove download** (with a confirmation dialog) to delete the downloaded PP-OCRv6 Small model files. Removing the model turns PaddleOCR off until you download it again. (f4b974f, 132e23a)
 
+### Improvements
+
+* **Expanded translation card surface:** Expanded Quick Translate result cards now sit on a subtle tinted surface so open results are visually distinct from both the source editor and collapsed rows. (e797948, 2f32e1c)
+* **Dictionary drawer entry cards:** Full dictionary web entries in the Quick Translate drawer are now framed as padded, bordered cards on a light subtle surface so dictionary stylesheets with dark text stay legible even in dark mode. (6128a0c, 7c37c4c)
 
 ### Bug Fixes
 
-* **dictionary:** keep drawer entries on the light subtle surface ([7c37c4c](https://github.com/pzyyll/langnext-app/commit/7c37c4c642f8d2a55b35ea5db27ca651c65b155d))
-* **dictionary:** show loading until the drawer entry is ready and measured ([1469019](https://github.com/pzyyll/langnext-app/commit/1469019fe5ef8725146454df767284755d17917d))
-* **native:** open model folders before the reactive runtime ([0422cea](https://github.com/pzyyll/langnext-app/commit/0422cea7e489deb1683a41761772ced5199fdbe5))
-* **ocr:** open the actual PaddleOCR model folder ([132e23a](https://github.com/pzyyll/langnext-app/commit/132e23aa60e9990eb215c3d793f39857f0511787))
-* **quick-translate:** reveal the dictionary drawer without reflowing the source ([0b54671](https://github.com/pzyyll/langnext-app/commit/0b54671e43a26ce5409d886e484a8fa3dee01310))
-* **quick-translate:** wait for window expansion before docking the dictionary ([b7003a6](https://github.com/pzyyll/langnext-app/commit/b7003a69a10cf4a71040f9b6608a14b5255e9558))
-* **settings:** align semantic model rows with the menu footer ([a4a6cba](https://github.com/pzyyll/langnext-app/commit/a4a6cbaaf33eacc160f719a55ee7bb930434faa8))
+* **Opening offline model folders:** Clicking **Open folder** for downloaded offline models no longer fails when triggered before the native reactive runtime has been entered. (0422cea)
+* **Dictionary drawer reveal without source reflow:** Opening or closing the Quick Translate dictionary drawer now resizes the window once and smoothly reveals the drawer without reflowing the source editor, respecting reduced-motion preferences. (0b54671)
+* **Dictionary drawer loading state:** Full dictionary web entries in the Quick Translate drawer now keep showing the loading state until the entry has loaded and its height is measured, instead of flashing an unmeasured card. (1469019)
+* **Semantic model menu alignment:** Options in the Settings semantic model picker now align horizontally with the menu footer. (a4a6cba)
 
 ## [0.8.0](https://github.com/pzyyll/langnext-app/compare/v0.7.0...v0.8.0) (2026-12-27)
 
