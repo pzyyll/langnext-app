@@ -134,6 +134,15 @@ fn paddle_ocr_install_manifest_and_staged_lifecycle() {
     assert_eq!(pinned[1].file, "pp-ocrv6_small_rec.onnx");
     assert_eq!(pinned[2].file, "ppocrv6_dict.txt");
 
+    let app_data = Path::new("app-data");
+    assert_eq!(
+        installer::published_dir(&installer::root_dir(app_data)),
+        app_data
+            .join("models")
+            .join("paddle-ocr")
+            .join(installer::MODEL_REVISION)
+    );
+
     let one = b"detector-payload-v1";
     let two = b"recognizer-payload-v1";
     let three = b"dictionary-payload-v1";
