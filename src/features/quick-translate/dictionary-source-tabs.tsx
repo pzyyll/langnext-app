@@ -17,6 +17,8 @@ import { Icon } from "../../components/ui/icon";
 import { Select } from "../../components/ui/select";
 
 export const RIGHT_FADE_WIDTH = 32;
+/** Fraction of the previous tab left visible when a later tab is pulled in from the left. */
+const PREVIOUS_TAB_PEEK_RATIO = 1 / 3;
 const SCROLL_OVERFLOW_EPSILON = 1;
 
 export interface TabOverflowInput {
@@ -29,6 +31,8 @@ export interface TabScrollTargetInput extends TabOverflowInput {
   tabLeft: number;
   tabWidth: number;
   fadeWidth: number;
+  /** Width of the tab immediately before the active one. Omitted or 0 means none. */
+  previousTabWidth?: number;
 }
 
 export function hasRightTabOverflow(input: TabOverflowInput): boolean {
@@ -52,6 +56,8 @@ export function clampTabScrollOffset(input: TabOverflowInput): number | null {
 /**
  * Computes the horizontal scroll offset needed to keep the active tab visible
  * and clear of the right-edge fade, or null when it is already cleanly in view.
+ * A tab pulled in from the left also keeps one third of the previous tab visible
+ * when that still leaves the active tab clear of the fade.
  */
 export function resolveTabScrollTarget(input: TabScrollTargetInput): number | null {
   if (input.viewportWidth <= 0) return null;
@@ -70,7 +76,10 @@ export function resolveTabScrollTarget(input: TabScrollTargetInput): number | nu
 
   let target: number;
   if (input.tabLeft < clampedScroll) {
-    target = Math.max(0, Math.min(maxScroll, input.tabLeft));
+    const previous = input.previousTabWidth ?? 0;
+    const room = input.viewportWidth - input.tabWidth - rightReserve;
+    const peek = previous > 0 && room > 0 ? Math.min(previous * PREVIOUS_TAB_PEEK_RATIO, room) : 0;
+    target = Math.max(0, Math.min(maxScroll, input.tabLeft - peek));
   } else if (tabRight > clampedScroll + input.viewportWidth - rightReserve) {
     const aligned =
       input.tabWidth >= input.viewportWidth - rightReserve
@@ -173,9 +182,11 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
     layoutVersion();
     const bounds = tabBounds.get(selected);
     if (!layoutReady || !bounds || !scrollRef) return;
+    const previous = selected > 0 ? tabBounds.get(selected - 1) : undefined;
     const target = resolveTabScrollTarget({
       tabLeft: bounds.x,
       tabWidth: bounds.width,
+      previousTabWidth: previous?.width ?? 0,
       scrollX: untracked(scrollX),
       viewportWidth: untracked(viewportWidth),
       contentWidth: untracked(contentWidth),
@@ -228,8 +239,10 @@ export function DictionarySourceTabs(props: DictionarySourceTabsProps) {
                   selected={chosen(item().index)}
                   onPress={() => props.onSelect(item().index)}
                   onLayout={({ bounds }) => {
-                    tabBounds.set(item().index, { x: bounds.origin.x, width: bounds.size.width });
-                    if (item().index === props.selected) {
+                    const index = item().index;
+                    tabBounds.set(index, { x: bounds.origin.x, width: bounds.size.width });
+                    // The selected tab and the one before it both affect the scroll target.
+                    if (index === props.selected || index + 1 === props.selected) {
                       layoutVersion.update((version) => version + 1);
                     }
                   }}

@@ -8,6 +8,26 @@ import {
 const APP_ENTRY = "./__tests__/dictionary-source-tabs-app.tsx";
 const SCENARIO_STORAGE_KEY = "test.dictionaryTabs.scenario";
 
+function overlapWidth(
+  item: { x: number; width: number },
+  viewport: { x: number; width: number },
+): number {
+  const left = Math.max(item.x, viewport.x);
+  const right = Math.min(item.x + item.width, viewport.x + viewport.width);
+  return Math.max(0, right - left);
+}
+
+function showsPreviousThird(
+  previous: { x: number; width: number },
+  selected: { x: number; width: number },
+  viewport: { x: number; width: number },
+): boolean {
+  const visible = overlapWidth(previous, viewport);
+  const selectedInside =
+    selected.x >= viewport.x - 1 && selected.x + selected.width <= viewport.x + viewport.width + 1;
+  return selectedInside && Math.abs(visible * 3 - previous.width) <= 3;
+}
+
 async function openTabs(scenario?: "many" | "two" | "resize", width?: number) {
   const storage: Record<string, string> = { "settings.language": "zh-CN" };
   if (scenario) storage[SCENARIO_STORAGE_KEY] = scenario;
@@ -108,7 +128,7 @@ test("resolveTabScrollTarget: scrolls clipped or off-screen tabs clear of the ri
     }),
   ).toBe(260);
 
-  // Clipped off the left edge.
+  // Clipped off the left edge, with no previous tab to reveal.
   expect(
     resolveTabScrollTarget({
       tabLeft: 40,
@@ -131,6 +151,62 @@ test("resolveTabScrollTarget: scrolls clipped or off-screen tabs clear of the ri
       fadeWidth: 32,
     }),
   ).toBe(100);
+});
+
+test("resolveTabScrollTarget: reveals one third of the previous tab when scrolling back", () => {
+  // Previous tab is 90 wide and ends at tabLeft 180, so one third is 30.
+  // Target 150 leaves [150, 180) of that tab in view.
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 180,
+      tabWidth: 80,
+      previousTabWidth: 90,
+      scrollX: 240,
+      viewportWidth: 240,
+      contentWidth: 600,
+      fadeWidth: 32,
+    }),
+  ).toBe(150);
+
+  // Already in view: do not shift the strip just to expose the previous tab.
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 50,
+      tabWidth: 80,
+      previousTabWidth: 50,
+      scrollX: 0,
+      viewportWidth: 240,
+      contentWidth: 500,
+      fadeWidth: 32,
+    }),
+  ).toBe(null);
+
+  // Peek is capped so the selected tab stays clear of the right fade.
+  // Room is 240 - 200 - 32 = 8, which is less than one third of 120.
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 200,
+      tabWidth: 200,
+      previousTabWidth: 120,
+      scrollX: 220,
+      viewportWidth: 240,
+      contentWidth: 700,
+      fadeWidth: 32,
+    }),
+  ).toBe(192);
+
+  // Not enough scroll room to hide the rest of the previous tab: stop at 0.
+  expect(
+    resolveTabScrollTarget({
+      tabLeft: 20,
+      tabWidth: 80,
+      previousTabWidth: 90,
+      scrollX: 80,
+      viewportWidth: 240,
+      contentWidth: 600,
+      fadeWidth: 32,
+    }),
+  ).toBe(0);
 });
 
 test("dictionary source tabs: a press selects that dictionary", async () => {
@@ -256,6 +332,59 @@ test("dictionary source tabs: widening the drawer clamps scroll back to reveal e
   expect(wideFirst!.x).toBeGreaterThanOrEqual(wideScroll!.x - 1);
   expect(wideLast!.x + wideLast!.width).toBeLessThanOrEqual(wideScroll!.x + wideScroll!.width + 1);
   expect(app.viewStyle("id:dictionary-source-tab-fade-right")?.opacity).toBe(0);
+});
+
+test("dictionary source tabs: scrolling back leaves one third of the previous tab to press", async () => {
+  const app = await openTabs("many", 420);
+  await app.waitFor("id:dictionary-source-tab-5");
+
+  await app.press("id:dictionary-source-tab-switcher");
+  await app.waitFor("韦氏高阶");
+  await app.press("韦氏高阶");
+  await app.waitFor("text:选中:韦氏高阶");
+
+  const hidden = app.layout("id:dictionary-source-tab-2");
+  const hiddenScroll = app.layout("id:dictionary-source-tab-scroll");
+  expect(hidden).not.toBeNull();
+  expect(hiddenScroll).not.toBeNull();
+  expect(hidden!.x).toBeLessThan(hiddenScroll!.x);
+
+  await app.press("id:dictionary-source-tab-switcher");
+  await app.waitFor("简明英汉字典增强版");
+  await app.press("简明英汉字典增强版");
+  await app.waitFor("text:选中:简明英汉字典增强版");
+  await app.waitUntil(() => {
+    const scroll = app.layout("id:dictionary-source-tab-scroll");
+    const previous = app.layout("id:dictionary-source-tab-1");
+    const selected = app.layout("id:dictionary-source-tab-2");
+    return (
+      scroll !== null &&
+      previous !== null &&
+      selected !== null &&
+      showsPreviousThird(previous, selected, scroll)
+    );
+  });
+
+  const scroll = app.layout("id:dictionary-source-tab-scroll")!;
+  const previous = app.layout("id:dictionary-source-tab-1")!;
+  await app.press("id:dictionary-source-tab-1", {
+    position: {
+      x: scroll.x - previous.x + previous.width / 6,
+      y: previous.height / 2,
+    },
+  });
+  await app.waitFor("text:选中:牛朗韦柯反查合集");
+  await app.waitUntil(() => {
+    const nextScroll = app.layout("id:dictionary-source-tab-scroll");
+    const ode = app.layout("id:dictionary-source-tab");
+    const selected = app.layout("id:dictionary-source-tab-1");
+    return (
+      nextScroll !== null &&
+      ode !== null &&
+      selected !== null &&
+      showsPreviousThird(ode, selected, nextScroll)
+    );
+  });
 });
 
 test("dictionary source tabs: partial widening clamps trailing scroll without leaving a right gap", async () => {
