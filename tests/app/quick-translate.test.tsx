@@ -78,6 +78,18 @@ function hasQuickSource(targetApp: Awaited<ReturnType<typeof open>>, expected: s
   );
 }
 
+/** A delivered source arrives as the collapsed one-line preview instead of the editor. */
+function hasCollapsedQuickSource(
+  targetApp: Awaited<ReturnType<typeof open>>,
+  expectedFirstLine: string,
+): boolean {
+  return (
+    targetApp.shows("id:quick-translate-source-preview") &&
+    !targetApp.shows("id:quick-translate-source") &&
+    targetApp.texts().includes(expectedFirstLine)
+  );
+}
+
 const quickPreset: TranslationPreset = {
   id: "preset-1",
   name: "Quick Preset",
@@ -2745,6 +2757,7 @@ test("quick window fits a short copied translation after closing a taller result
 
 const HARNESS_OCR_CAPTURE_KEY = "__test.qt.ocrCapture";
 const OCR_TEXT = "Screen line one\n第二行";
+const OCR_FIRST_LINE = "Screen line one";
 const OCR_CAPTION = "Drag to select · Tab switches display · Space and Enter confirm · Esc cancels";
 const OCR_BUTTON = "id:quick-translate-header >> id:quick-translate-ocr";
 
@@ -2975,7 +2988,7 @@ test("selection feedback: an unreadable selection replaces an idle OCR message a
   ).toBe(true);
   expect(recognizing.shows("id:quick-translate-selection-status")).toBe(false);
   expect(recognizing.texts()).not.toContain("Could not read the selection.");
-  await recognizing.waitUntil(() => hasQuickSource(recognizing, OCR_TEXT));
+  await recognizing.waitUntil(() => hasCollapsedQuickSource(recognizing, OCR_FIRST_LINE));
   expect(
     recognizing.shows("id:quick-translate-source-toolbar >> id:quick-translate-ocr-busy"),
   ).toBe(false);
@@ -3128,7 +3141,7 @@ test("selection screenshot recovery: a confirmed crop translates the recognized 
   await app.press(recovery);
   await app.waitUntil(() => app.texts().some((text) => text.includes("ocrCap=1|")));
   await app.press("id:harness-finish-capture");
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.waitFor("翻译结果");
 
   expect(app.requests().map((request) => request.url)).toEqual([
@@ -3518,7 +3531,7 @@ test("selection controller: recognition keeps the first delivery", async () => {
   );
   await lateSelection.press("id:harness-finish-selection");
   await lateSelection.wait(50);
-  expect(hasQuickSource(lateSelection, OCR_TEXT)).toBe(true);
+  expect(hasCollapsedQuickSource(lateSelection, OCR_FIRST_LINE)).toBe(true);
   expect(lateSelection.texts().join("\n")).not.toContain(selected);
 
   // The OCR answer must still be pending when the empty selection resolves,
@@ -3542,9 +3555,9 @@ test("selection controller: recognition keeps the first delivery", async () => {
     emptySelection.shows("id:quick-translate-source-toolbar >> id:quick-translate-ocr-busy"),
   ).toBe(true);
   await emptySelection.waitUntil(() =>
-    emptySelection.texts().some((text) => text.includes(OCR_TEXT)),
+    emptySelection.texts().some((text) => text.includes(OCR_FIRST_LINE)),
   );
-  expect(hasQuickSource(emptySelection, OCR_TEXT)).toBe(true);
+  expect(hasCollapsedQuickSource(emptySelection, OCR_FIRST_LINE)).toBe(true);
 });
 
 test("screenshot shortcut: selects first, then opens Quick Translate and translates once", async () => {
@@ -3568,7 +3581,9 @@ test("screenshot shortcut: selects first, then opens Quick Translate and transla
   await app.press("id:harness-finish-capture");
   await app.waitFor("id:quick-translate-ocr-busy");
   expect(app.window("quick-translate").state()?.visible).toBe(true);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
+  expect(app.shows("id:quick-translate-source-preview")).toBe(true);
+  expect(app.shows("id:quick-translate-source")).toBe(false);
   await app.waitFor("翻译结果");
   const requests = app.requests();
   expect(requests.map((request) => request.url)).toEqual([
@@ -3576,6 +3591,11 @@ test("screenshot shortcut: selects first, then opens Quick Translate and transla
     "https://api.openai.com/v1/chat/completions",
   ]);
   expect(JSON.parse(requests[1]!.body!).messages[1].content).toBe(OCR_TEXT);
+
+  // The collapsed preview expands back to the full recognition, line breaks included.
+  await app.press("id:quick-translate-source-preview");
+  await app.waitFor("id:quick-translate-source");
+  expect(hasQuickSource(app, OCR_TEXT)).toBe(true);
 });
 
 test("screenshot shortcut: cancellation without a popup stays on the desktop", async () => {
@@ -3623,7 +3643,7 @@ test("tray: Screenshot Translate starts the region selection and opens Quick Tra
 
   await app.press("id:harness-finish-capture");
   await app.waitFor("id:quick-translate-ocr-busy");
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.waitFor("翻译结果");
 });
 
@@ -3641,7 +3661,7 @@ test("quick ocr: replaces the draft with the recognized text and translates once
   expect(app.shows(OCR_BUTTON)).toBe(true);
 
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
 
   const vision = app.requests().filter((request) => request.url.includes("vision.example.com"));
   expect(vision).toHaveLength(1);
@@ -3657,12 +3677,18 @@ test("quick ocr: replaces the draft with the recognized text and translates once
   expect(translations).toHaveLength(1);
   expect(JSON.parse(translations[0]!.body!).messages[1].content).toBe(OCR_TEXT);
 
-  // The same window returns with the editor open, its line breaks kept, and the pin state intact.
+  // The same window returns with the recognized source collapsed and its pin state intact.
   expect(app.window("quick-translate").state()?.visible).toBe(true);
-  expect(app.shows("id:quick-translate-source")).toBe(true);
+  expect(app.shows("id:quick-translate-source-preview")).toBe(true);
+  expect(app.shows("id:quick-translate-source")).toBe(false);
   expect(app.shows("id:quick-translate-pin")).toBe(true);
   expect(app.texts()).toContain("翻译结果");
   expect(app.texts().some((line) => line.includes("ocrCap=1"))).toBe(true);
+
+  // Expanding returns to the editor with all recognized lines kept.
+  await app.press("id:quick-translate-source-preview");
+  await app.waitFor("id:quick-translate-source");
+  expect(hasQuickSource(app, OCR_TEXT)).toBe(true);
 });
 
 const PASTED_PNG = "tests/app/__tests__/fixtures/clipboard-16.png";
@@ -3684,7 +3710,7 @@ test("quick translate: a pasted image is recognized without a screen capture", a
   expect(hasQuickSource(app, "old draft")).toBe(true);
   expect(app.texts().some((line) => line.includes("ocrCap=0|"))).toBe(true);
 
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.waitFor("翻译结果");
   const vision = app.requests().filter((request) => request.url.includes("vision.example.com"));
   expect(vision).toHaveLength(1);
@@ -3693,7 +3719,11 @@ test("quick translate: a pasted image is recognized without a screen capture", a
   const translation = app.requests().find((request) => request.url.includes("api.openai.com"));
   expect(JSON.parse(translation!.body!).messages[1].content).toBe(OCR_TEXT);
   expect(app.window("quick-translate").state()?.visible).toBe(true);
-  expect(app.shows("id:quick-translate-source")).toBe(true);
+  expect(app.shows("id:quick-translate-source-preview")).toBe(true);
+  expect(app.shows("id:quick-translate-source")).toBe(false);
+  await app.press("id:quick-translate-source-preview");
+  await app.waitFor("id:quick-translate-source");
+  expect(hasQuickSource(app, OCR_TEXT)).toBe(true);
 });
 
 test("quick translate: pasted text stays text and does not call OCR", async () => {
@@ -3820,9 +3850,12 @@ test("quick ocr: the source waits for the answer, and the answer replaces the dr
   expect(app.texts().some((text) => text.includes("typed instead"))).toBe(false);
   expect(hasQuickSource(app, "kept draft")).toBe(true);
 
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
-  expect(app.enabled(source)).toBe(true);
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   expect(app.enabled(OCR_BUTTON)).toBe(true);
+  await app.press("id:quick-translate-source-preview");
+  await app.waitFor(source);
+  expect(app.enabled(source)).toBe(true);
+  expect(hasQuickSource(app, OCR_TEXT)).toBe(true);
   await app.waitUntil(() =>
     app.requests().some((request) => request.url.includes("api.openai.com")),
   );
@@ -3912,7 +3945,7 @@ test("quick ocr: a queued auto-translate debounce never repeats the delivered te
   await app.waitFor("id:quick-translate-source");
   await app.type("id:quick-translate-source", "hello");
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.wait(700);
 
   const translations = app
@@ -3938,7 +3971,7 @@ test("quick ocr: no eligible card replaces the text without a translation", asyn
   await app.press("id:harness-tray-quick-translate");
   await app.waitFor("id:quick-translate-source");
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
 
   expect(app.requests().filter((request) => request.url.includes("api.openai.com"))).toHaveLength(
     0,
@@ -4053,7 +4086,7 @@ test("quick ocr: Baidu replaces the draft and translates the text once", async (
   await app.type("id:quick-translate-source", "old draft");
 
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
 
   const token = app.requests().filter((request) => request.url.includes("/oauth/2.0/token"));
   const uploads = app.requests().filter((request) => request.url.includes("/ocr/v1/accurate"));
@@ -4100,7 +4133,9 @@ test("quick ocr: Baidu cancellation, a late result, and a quota error keep the d
   await late.press(OCR_BUTTON);
   await late.waitFor("id:quick-translate-source-toolbar >> id:quick-translate-ocr-busy");
   expect(late.enabled("id:quick-translate-source")).toBe(false);
-  await late.waitUntil(() => hasQuickSource(late, OCR_TEXT));
+  await late.waitUntil(() => hasCollapsedQuickSource(late, OCR_FIRST_LINE));
+  await late.press("id:quick-translate-source-preview");
+  await late.waitFor("id:quick-translate-source");
   expect(late.enabled("id:quick-translate-source")).toBe(true);
   await late.waitUntil(() =>
     late.requests().some((request) => request.url.includes("api.openai.com")),
@@ -4164,7 +4199,7 @@ test("quick ocr: falls back from primary Baidu quota failure to backup AI and tr
   await app.type("id:quick-translate-source", "old draft");
 
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.waitUntil(() =>
     app.requests().some((request) => request.url.includes("api.openai.com")),
   );
@@ -4231,7 +4266,7 @@ test("quick ocr: Vision replaces the draft and translates the text once", async 
   await app.type("id:quick-translate-source", "old draft");
 
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT));
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE));
   await app.waitUntil(() =>
     app.requests().some((request) => request.url.includes("api.openai.com")),
   );
@@ -4878,7 +4913,7 @@ test("capability desktop: a failed Baidu OCR falls back to AI Vision and deliver
   await app.press("id:quick-translate-pin");
   await app.type("id:quick-translate-source", "old draft");
   await app.press(OCR_BUTTON);
-  await app.waitUntil(() => hasQuickSource(app, OCR_TEXT), { timeout: 20_000 });
+  await app.waitUntil(() => hasCollapsedQuickSource(app, OCR_FIRST_LINE), { timeout: 20_000 });
   await app.waitUntil(
     () => app.requests().some((request) => request.url.includes("api.openai.com")),
     { timeout: 20_000 },

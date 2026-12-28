@@ -39,6 +39,23 @@ test("quick source history: undo and redo shortcuts edit the draft and clearing 
   expect(app.texts()).toContain("draft");
 });
 
+test("quick source history: an OCR delivery collapses the source into a preview", async () => {
+  const app = await open(HARNESS, {
+    ...viewport,
+    clock: {},
+    storage: { [MODE_KEY]: "source-history" },
+  });
+  await app.waitFor(source);
+
+  await app.type(source, "Old draft");
+  await app.press("id:harness-deliver-ocr");
+  await app.waitFor("id:quick-translate-source-preview");
+
+  expect(app.shows(source)).toBe(false);
+  expect(app.texts()).toContain("Captured sentence");
+  expect(app.texts()).not.toContain("Old draft");
+});
+
 test("quick source history: new deliveries clear old undo steps and keep focus for editing", async () => {
   const app = await open(HARNESS, {
     ...viewport,
@@ -50,8 +67,14 @@ test("quick source history: new deliveries clear old undo steps and keep focus f
   await app.type(source, "Old draft");
   expect(app.texts()).toContain("Old draft");
   await app.press("id:harness-deliver-ocr");
-  await app.waitUntil(() => app.texts().includes("Captured sentence"));
+  await app.waitFor("id:quick-translate-source-preview");
+  expect(app.shows(source)).toBe(false);
+  expect(app.texts()).toContain("Captured sentence");
   expect(app.texts()).not.toContain("Old draft");
+
+  // Expanding the delivered preview returns focus to the editor and keeps a fresh baseline.
+  await app.press("id:quick-translate-source-preview");
+  await app.waitFor(source);
 
   // The new translation is the baseline: undo and redo cannot reach the old draft.
   await app.keyboard.press("mod+z");
@@ -62,7 +85,7 @@ test("quick source history: new deliveries clear old undo steps and keep focus f
   await app.wait(50);
   expect(app.texts()).toContain("Captured sentence");
 
-  // The replacement editor keeps the keyboard focus, and edits to it are undoable.
+  // Edits to the expanded editor are undoable.
   await app.keyboard.press("x");
   await app.waitUntil(() => app.texts().includes("Captured sentencex"));
   await app.keyboard.press("mod+z");
@@ -73,7 +96,8 @@ test("quick source history: new deliveries clear old undo steps and keep focus f
 
   // A delivered clipboard translation also gets a fresh history after expanding its preview.
   await app.press("id:harness-deliver-clipboard");
-  await app.waitUntil(() => app.texts().includes("Incoming clipboard"));
+  await app.waitFor("id:quick-translate-source-preview");
+  expect(app.texts()).toContain("Incoming clipboard");
   await app.keyboard.press("mod+z");
   await app.wait(50);
   expect(app.texts()).toContain("Incoming clipboard");

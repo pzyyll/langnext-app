@@ -1480,7 +1480,7 @@ export function createQuickTranslateSession(
       // Delivered text is a translation request, whatever Auto-translate says.
       untracked(() => {
         sourceHistoryKey.update((key) => key + 1);
-        sourceCollapsed.set(delivery.kind === "clipboard" || delivery.kind === "selection");
+        sourceCollapsed.set(true);
         translateDelivery();
       });
     }
