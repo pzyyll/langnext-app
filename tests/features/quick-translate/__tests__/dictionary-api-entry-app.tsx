@@ -190,6 +190,29 @@ const NARROW_V2_ENTRY: DictionaryEntry = {
   senses: [{ partOfSpeech: "noun", glosses: ["The beginning of something."] }],
 };
 
+const LONG_HEADWORD_DOCUMENT: DictionaryApiDocument = {
+  word: "kanban",
+  entries: [
+    {
+      word: "kanban",
+      partsOfSpeech: [
+        {
+          partOfSpeech: "noun",
+          headword: "kanban",
+          senses: [{ definition: "A short headword." }],
+        },
+        {
+          partOfSpeech: "noun",
+          headword: "kanban (countable and uncountable, plural kanbans)",
+          forms: [{ form: "kanbans", tags: ["plural"] }],
+          senses: [{ definition: "A manufacturing card." }],
+        },
+      ],
+    },
+  ],
+  translations: [],
+};
+
 const LONG_DERIVED_DOCUMENT: DictionaryApiDocument = {
   word: "bank",
   entries: [
@@ -288,6 +311,13 @@ function DictionaryApiEntryHarness() {
                   testIdPrefix="v3-long"
                   document={LONG_DERIVED_DOCUMENT}
                   onLookup={(word) => eventLog.set(`api-long-lookup:${word}`)}
+                />
+              </View>
+
+              <View testID="pane-v3-headword" class="w-80 rounded-xl border border-border p-4">
+                <DictionaryApiEntryView
+                  testIdPrefix="v3-headword"
+                  document={LONG_HEADWORD_DOCUMENT}
                 />
               </View>
 

@@ -423,18 +423,31 @@ function PartOfSpeechBlock(props: {
     <View class="gap-3">
       <If when={hasHeader()}>
         <View
-          class={props.wide ? "flex-row flex-wrap items-baseline justify-between gap-2" : "gap-1.5"}
+          class={
+            props.wide
+              ? "min-w-0 w-full flex-row flex-wrap items-baseline justify-between gap-2"
+              : "min-w-0 gap-1.5"
+          }
         >
-          <View class="flex-row flex-wrap items-baseline gap-2">
+          <View
+            class={
+              props.wide
+                ? "min-w-0 flex-1 flex-row flex-wrap items-baseline gap-2"
+                : "min-w-0 w-full flex-row flex-wrap items-baseline gap-2"
+            }
+          >
             <If when={Boolean(props.partOfSpeech.partOfSpeech)}>
-              <View class="rounded-md bg-secondary px-2 py-0.5">
+              <View class="shrink-0 rounded-md bg-secondary px-2 py-0.5">
                 <Text class="text-xs font-medium text-secondary-foreground">
                   {props.partOfSpeech.partOfSpeech}
                 </Text>
               </View>
             </If>
             <If when={Boolean(props.partOfSpeech.headword)}>
-              <Text class="text-sm font-medium text-foreground">
+              <Text
+                testID={`${props.testIdPrefix}-headword`}
+                class="min-w-0 flex-1 text-sm font-medium text-foreground"
+              >
                 {props.partOfSpeech.headword ?? ""}
               </Text>
             </If>

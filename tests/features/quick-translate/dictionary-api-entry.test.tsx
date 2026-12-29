@@ -116,6 +116,26 @@ test("dictionary-api entry: renders every populated v3 and v2 field, hides empty
   }
 });
 
+test("dictionary-api entry: wraps a long headword inside a narrow pane", async () => {
+  const app = await open(APP_ENTRY, {
+    width: 960,
+    height: 1600,
+    platform: "windows",
+    storage: { "settings.language": "en", "settings.appearance": "light" },
+  });
+  await app.waitFor("id:pane-v3-headword");
+  await app.waitFor("id:v3-headword-entry-0-pos-1-headword");
+
+  const pane = app.layout("id:pane-v3-headword")!;
+  const shortHeadword = app.layout("id:v3-headword-entry-0-pos-0-headword")!;
+  const longHeadword = app.layout("id:v3-headword-entry-0-pos-1-headword")!;
+  expect(app.texts().join(" ")).toContain(
+    "kanban (countable and uncountable, plural kanbans)",
+  );
+  expect(longHeadword.x + longHeadword.width).toBeLessThanOrEqual(pane.x + pane.width);
+  expect(longHeadword.height).toBeGreaterThan(shortHeadword.height);
+});
+
 test("dictionary-api entry: renders dark mode Chinese layout cleanly", async () => {
   const app = await open(APP_ENTRY, {
     width: 960,
