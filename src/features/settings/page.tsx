@@ -14,6 +14,7 @@ import { BUNDLED_FONTS } from "../../fonts";
 import { appearance, appearanceError, selectAppearance, type Appearance } from "./appearance";
 import { fontError, fontPreference, installedFonts, selectFont, SYSTEM_FONT } from "./font";
 import { language, languageError, selectLanguage, type LanguagePreference } from "./language";
+import { createLaunchAtLoginSetting } from "./launch-at-login";
 import { logLevelError, selectLogLevel } from "./log-level";
 import { ShortcutsSection } from "./shortcuts-section";
 import type { TranslationShortcutSettings } from "./shortcuts";
@@ -109,6 +110,7 @@ function fontItems(): SelectItem[] {
 }
 
 function GeneralSection(props: { compact: boolean; os: string }) {
+  const launchAtLogin = createLaunchAtLoginSetting();
   const logsError = signal(false);
   const openLogs = async () => logsError.set(!(await openLogsFolder()));
 
@@ -132,6 +134,27 @@ function GeneralSection(props: { compact: boolean; os: string }) {
         testID="settings-general-options-card"
         class={props.compact ? "gap-2 p-2" : "gap-2 p-3"}
       >
+        <View class="gap-2">
+          <Switch
+            testID="settings-launch-at-login-switch"
+            label={t("settings.launchAtLogin.label")}
+            checked={launchAtLogin.enabled() === true}
+            disabled={launchAtLogin.pending() || launchAtLogin.enabled() === null}
+            onChange={(checked) => void launchAtLogin.select(checked)}
+          />
+          <If when={launchAtLogin.error() !== null}>
+            <Text
+              testID="settings-launch-at-login-error"
+              role="alert"
+              class="px-3 pb-1 text-sm text-destructive-ink"
+            >
+              {launchAtLogin.error()}
+            </Text>
+          </If>
+        </View>
+
+        <View class="mx-3 h-px bg-border" />
+
         <View class="gap-2">
           <Switch
             testID="settings-silent-launch-switch"

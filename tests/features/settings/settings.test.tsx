@@ -422,6 +422,42 @@ test("translation settings: a failed preference write keeps the session state an
   expect(saved["quickTranslate.preferences.v1"]).toBeUndefined();
   expect(app.accessibility("id:settings-auto-translate-switch")?.checked).toBe("true");
 });
+test("launch at login: follows system changes and only displays confirmed writes", async () => {
+  let enabled = true;
+  let fail = true;
+  const app = await open(APP_ENTRY, {
+    ...viewport,
+    modules: {
+      "nsh/desktop": {
+        "Application.launchAtLogin": async () => enabled,
+        "Application.setLaunchAtLogin": async (value: boolean) => {
+          if (fail) throw new Error("Access denied");
+          enabled = value;
+        },
+      },
+    },
+  });
+  const toggle = "id:settings-launch-at-login-switch";
+  const checked = () => app.accessibility(toggle)?.checked;
+  await app.press("id:nav-settings");
+  await app.waitFor(toggle);
+  await app.waitUntil(() => checked() === "true");
+  await app.press(toggle);
+  await app.waitFor("id:settings-launch-at-login-error");
+  expect(checked()).toBe("true");
+
+  fail = false;
+  await app.press(toggle);
+  await app.waitUntil(() => checked() === "false");
+  expect(enabled).toBe(false);
+  expect(app.shows("id:settings-launch-at-login-error")).toBe(false);
+  await app.press("id:settings-nav-appearance");
+  enabled = true;
+  await app.press("id:settings-nav-general");
+  await app.waitUntil(() => checked() === "true");
+  expect(app.storage()[SILENT_LAUNCH_STORAGE_KEY]).toBeUndefined();
+});
+
 test("silent launch: saves the switch and starts the next launch in the background", async () => {
   const app = await open(APP_ENTRY, { ...viewport, storage: { "settings.language": "en" } });
   expect(app.window("main").state()?.visible).toBe(true);

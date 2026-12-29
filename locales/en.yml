@@ -407,6 +407,10 @@ settings:
     saveError: Could not save the font. Your choice will apply until you close the app.
     families:
       googleSans: Google Sans
+  launchAtLogin:
+    label: Launch at login
+    readError: Could not read the launch setting. Reopen General to try again.
+    error: Could not change launch at login. Check your system settings.
   silentLaunch:
     label: Silent launch
     error: Could not save silent launch. Try again.

@@ -407,6 +407,10 @@ settings:
     saveError: 无法保存字体设置。本次选择将在关闭应用前生效。
     families:
       googleSans: Google Sans
+  launchAtLogin:
+    label: 开机自启动
+    readError: 无法读取开机自启动状态，请重新进入“通用”设置。
+    error: 无法更改开机自启动，请检查系统设置。
   silentLaunch:
     label: 静默启动
     error: 无法保存静默启动设置，请重试。
