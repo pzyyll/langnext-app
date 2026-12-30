@@ -129,9 +129,7 @@ test("dictionary-api entry: wraps a long headword inside a narrow pane", async (
   const pane = app.layout("id:pane-v3-headword")!;
   const shortHeadword = app.layout("id:v3-headword-entry-0-pos-0-headword")!;
   const longHeadword = app.layout("id:v3-headword-entry-0-pos-1-headword")!;
-  expect(app.texts().join(" ")).toContain(
-    "kanban (countable and uncountable, plural kanbans)",
-  );
+  expect(app.texts().join(" ")).toContain("kanban (countable and uncountable, plural kanbans)");
   expect(longHeadword.x + longHeadword.width).toBeLessThanOrEqual(pane.x + pane.width);
   expect(longHeadword.height).toBeGreaterThan(shortHeadword.height);
 });

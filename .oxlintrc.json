@@ -3,5 +3,5 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": [".nsh/**", "target/**", "node_modules/**"]
+  "ignorePatterns": [".nsh/**", ".tmp/**", "target/**", "node_modules/**"]
 }

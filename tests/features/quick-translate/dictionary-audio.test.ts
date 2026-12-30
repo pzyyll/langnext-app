@@ -60,10 +60,12 @@ test("dictionary audio: keeps a native clip current until its duration ends", as
   const events: string[] = [];
   const audio = createDictionaryAudio(loader, { onPlaying: () => events.push("onPlaying") });
   let outcome: string | null = null;
-  const pending = audio.play(BYTES, () => true).then((value) => {
-    outcome = value;
-    return value;
-  });
+  const pending = audio
+    .play(BYTES, () => true)
+    .then((value) => {
+      outcome = value;
+      return value;
+    });
   await flushMicrotasks();
   expect(events).toEqual(["onPlaying"]);
   expect(outcome).toBeNull();

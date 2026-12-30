@@ -1,5 +1,6 @@
 .DS_Store
 .nsh/
+.tmp/
 .stitch/
 .agents/skills/stitch/
 target/
