@@ -727,6 +727,178 @@ test("offline alignment model: cancel in the model row aborts the download befor
   expect(app.accessibility(toggle)?.checked).toBe("false");
 });
 
+test("alignment: long plain-text (> 70 sentences) highlights hovered and pressed sentences", async () => {
+  if (!(await headlessHasAlignmentModel())) return;
+  const sourceSentences = Array.from({ length: 72 }, (_, i) => `Source item ${i + 1}.`);
+  const targetSentences = Array.from({ length: 72 }, (_, i) => `译文句子 ${i + 1}。`);
+  const source = sourceSentences.join(" ");
+  const target = targetSentences.join("");
+  const lastSource = sourceSentences[71]!;
+  const lastTarget = targetSentences[71]!;
+  const lastSourceStart = source.lastIndexOf(lastSource);
+  const lastTargetStart = target.lastIndexOf(lastTarget);
+  let receivedSource = "";
+  let receivedBlocks: (string | null)[] = [];
+
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      ...makeSeedStorage({
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
+        models: [makeModel({ enabled: true })],
+        credentials: { "ch-openai": "sk-test" },
+      }),
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
+      "settings.language": "en",
+      [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
+        doubleCopyEnabled: true,
+        cards: [{ id: "card-1", presetId: quickPreset.id }],
+      }),
+      [SENTENCE_ALIGNMENT_STORAGE_KEY]: "true",
+      "__test.qt.doubleCopyClipboard": source,
+    },
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: target } }] },
+      },
+    },
+    modules: {
+      "langnext-native": {
+        "SentenceAlignmentNative.modelReady": () => true,
+        "SentenceAlignmentNative.prepareSemanticModel": () => true,
+        "SentenceAlignmentNative.alignSemantic": (input: string, blocks: (string | null)[]) => {
+          receivedSource = input;
+          receivedBlocks = blocks;
+          return [
+            {
+              sourceStart: 0,
+              sourceEnd: sourceSentences[0]!.length,
+              targetBlockIndex: 0,
+              targetStart: 0,
+              targetEnd: targetSentences[0]!.length,
+            },
+            {
+              sourceStart: lastSourceStart,
+              sourceEnd: lastSourceStart + lastSource.length,
+              targetBlockIndex: 0,
+              targetStart: lastTargetStart,
+              targetEnd: lastTargetStart + lastTarget.length,
+            },
+          ];
+        },
+      },
+    },
+  });
+
+  await app.press("id:harness-trigger-double-copy-valid");
+  await app.waitFor("id:quick-translate-card-card-1 >> id:quick-translate-result-preview");
+  expect(receivedSource).toBe(source);
+  expect(receivedBlocks).toEqual([target]);
+
+  const lastSeg = `id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:${lastTarget}`;
+  await app.hover(lastSeg);
+  expect(
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1").backgroundColor,
+  ).toBeTruthy();
+  await app.press(lastSeg);
+  await app.waitFor("id:quick-translate-sentence-popover");
+  expect(app.shows(`id:quick-translate-sentence-popover >> text:${lastSource}`)).toBe(true);
+});
+
+test("alignment: long Markdown with table (> 70 sentences) highlights headings, prose, and table cells", async () => {
+  if (!(await headlessHasAlignmentModel())) return;
+  const headingSrc = "## 2. Expose the same operations as tools";
+  const headingTgt = "2. 将相同操作以工具形式呈现";
+  const proseSrc = Array.from(
+    { length: 70 },
+    (_, i) => `**Rule ${i + 1}.** Use \`contract.ts\` for operation ${i + 1}.`,
+  ).join(" ");
+  const proseTgt = Array.from(
+    { length: 70 },
+    (_, i) => `规则 ${i + 1}。在 contract.ts 中处理操作 ${i + 1}。`,
+  ).join("");
+  const cellSrc = "Bound Worker";
+  const cellTgt = "绑定工作器";
+  const source = `${headingSrc}\n\n${proseSrc}\n\n| Principal | Operations |\n| --- | --- |\n| ${cellSrc} | All switches. |`;
+  const target = `## ${headingTgt}\n\n${proseTgt}\n\n| 主体 | 操作 |\n| --- | --- |\n| ${cellTgt} | 所有开关。 |`;
+  const headingStart = source.indexOf(headingSrc);
+  const cellStart = source.indexOf(cellSrc);
+  let capturedBlocks: (string | null)[] = [];
+
+  const app = await open(HARNESS_ENTRY, {
+    ...viewport,
+    storage: {
+      ...makeSeedStorage({
+        channels: [makeChannel({ defaultApi: "openai-completions", enabled: true })],
+        models: [makeModel({ enabled: true })],
+        credentials: { "ch-openai": "sk-test" },
+      }),
+      [PRESETS_STORAGE_KEY]: JSON.stringify({ version: 1, items: [quickPreset] }),
+      "settings.language": "en",
+      [QUICK_TRANSLATE_PREFERENCES_KEY]: popupPreferences({
+        doubleCopyEnabled: true,
+        markdownEnabled: true,
+        cards: [{ id: "card-1", presetId: quickPreset.id }],
+      }),
+      [SENTENCE_ALIGNMENT_STORAGE_KEY]: "true",
+      "__test.qt.doubleCopyClipboard": source,
+    },
+    network: {
+      "POST https://api.openai.com/v1/chat/completions": {
+        status: 200,
+        body: { choices: [{ message: { content: target } }] },
+      },
+    },
+    modules: {
+      "langnext-native": {
+        "SentenceAlignmentNative.modelReady": () => true,
+        "SentenceAlignmentNative.prepareSemanticModel": () => true,
+        "SentenceAlignmentNative.alignSemantic": (_input: string, blocks: (string | null)[]) => {
+          capturedBlocks = blocks;
+          const cellIndex = blocks.findIndex((b) => b === cellTgt);
+          return [
+            {
+              sourceStart: headingStart,
+              sourceEnd: headingStart + headingSrc.length,
+              targetBlockIndex: 0,
+              targetStart: 0,
+              targetEnd: headingTgt.length,
+            },
+            {
+              sourceStart: cellStart,
+              sourceEnd: cellStart + cellSrc.length,
+              targetBlockIndex: cellIndex,
+              targetStart: 0,
+              targetEnd: cellTgt.length,
+            },
+          ];
+        },
+      },
+    },
+  });
+
+  await app.press("id:harness-trigger-double-copy-valid");
+  await app.waitFor("id:quick-translate-card-card-1 >> id:quick-translate-result-preview");
+  expect(capturedBlocks.some((b) => b?.includes("---"))).toBe(false);
+  expect(capturedBlocks).toContain(headingTgt);
+  expect(capturedBlocks).toContain(cellTgt);
+
+  await app.hover(
+    `id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:${headingTgt} >> nth=1`,
+  );
+  expect(
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-0").backgroundColor,
+  ).toBeTruthy();
+
+  await app.hover(
+    `id:quick-translate-card-card-1 >> id:quick-translate-result-text >> text:${cellTgt} >> nth=1`,
+  );
+  expect(
+    app.spanStyle("id:quick-translate-card-card-1 >> id:result-seg-1").backgroundColor,
+  ).toBeTruthy();
+});
+
 test("alignment settings: existing result clears preview and highlight without retranslating", async () => {
   if (!(await headlessHasAlignmentModel())) return;
   const source = "She opened the door. He stepped inside.";

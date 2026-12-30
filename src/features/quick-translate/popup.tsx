@@ -62,6 +62,7 @@ import {
   prepareMarkdownComparisonSource,
   projectMarkdownComparison,
   type MarkdownComparisonSource,
+  type PreparedMarkdownAlignment,
 } from "./alignment-document";
 import { QuickTranslateHistoryResults } from "./history-results";
 import { DictionarySelectionPill } from "./dictionary-pill";
@@ -359,6 +360,7 @@ interface CardAlignmentEntry extends CardAlignmentInput {
 interface SemanticPairEntry extends CardAlignmentInput {
   controller: AbortController;
   pairs?: SentenceAlignmentPair[] | null;
+  prepared?: PreparedMarkdownAlignment | null;
 }
 
 interface ResultComparison {
@@ -1377,16 +1379,16 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
           if (!isCurrent()) return;
           let pairs: SentenceAlignmentPair[] | null;
           try {
-            const blocks =
-              mode === "markdown"
-                ? (prepareMarkdownAlignment(entry.text)?.targetBlocks ?? [])
-                : [entry.text];
+            const prepared = mode === "markdown" ? prepareMarkdownAlignment(entry.text) : null;
+            if (mode === "markdown") entry.prepared = prepared;
+            const blocks = mode === "markdown" ? (prepared?.targetBlocks ?? []) : [entry.text];
             const source = markdownComparisonSource(entry)?.text ?? entry.sourceText;
             pairs = await alignSentences(choice, source, blocks, entry.controller.signal);
           } catch {
             pairs = null;
           }
           if (!isCurrent()) return;
+          if (pairs === null) entry.prepared = undefined;
           entry.pairs = pairs;
           semanticRevision.update((revision) => revision + 1);
         });
@@ -1411,13 +1413,17 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
     if (!input) return null;
     const key = alignmentKey(input);
     let matches: SentenceAlignmentPair[] | null = null;
+    const cachedSemantic = semanticEnabled() ? semanticPairs.get(key) : undefined;
     if (semanticEnabled()) {
       semanticRevision();
-      const cached = semanticPairs.get(key);
-      if (!cached?.pairs || cached.sourceText !== input.sourceText || cached.text !== input.text) {
+      if (
+        !cachedSemantic?.pairs ||
+        cachedSemantic.sourceText !== input.sourceText ||
+        cachedSemantic.text !== input.text
+      ) {
         return null;
       }
-      matches = cached.pairs;
+      matches = cachedSemantic.pairs;
     } else if (requiresSemanticModel) {
       return null;
     }
@@ -1428,7 +1434,15 @@ export function QuickTranslatePopup(props: QuickTranslatePopupProps) {
 
     const comparisonSource = markdownComparisonSource(input);
     const alignmentSourceText = comparisonSource?.text ?? input.sourceText;
-    const prepared = input.renderMode === "markdown" ? prepareMarkdownAlignment(input.text) : null;
+    let prepared: PreparedMarkdownAlignment | null = null;
+    if (input.renderMode === "markdown") {
+      if (cachedSemantic && cachedSemantic.prepared !== undefined) {
+        prepared = cachedSemantic.prepared;
+        cachedSemantic.prepared = undefined;
+      } else {
+        prepared = prepareMarkdownAlignment(input.text);
+      }
+    }
     const blocks = input.renderMode === "markdown" ? (prepared?.targetBlocks ?? []) : [input.text];
     const pairs = matches ?? SentenceAlignmentNative.align(alignmentSourceText, blocks);
     let document: TextViewDocument | null = null;

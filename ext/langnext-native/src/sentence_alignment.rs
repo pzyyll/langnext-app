@@ -6,6 +6,7 @@ use nsh_core::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod matching;
+mod source_blocks;
 
 #[cfg(any(windows, target_os = "macos"))]
 mod semantic;
@@ -68,6 +69,41 @@ impl SentenceAlignmentNative {
         matching::Plan::new(&source_text, &target_blocks)
             .map(|plan| plan.inputs)
             .unwrap_or_default()
+    }
+
+    /// Ordered gap merge and clause-split texts to embed for a second refinement pass.
+    pub async fn refinement_inputs(
+        source_text: String,
+        target_blocks: Vec<Option<String>>,
+        base_embeddings: Vec<Vec<f32>>,
+        e5: bool,
+    ) -> Result<Vec<String>, String> {
+        blocking(move || {
+            matching::external_refinement_inputs(&source_text, &target_blocks, base_embeddings, e5)
+        })
+        .await
+        .map_err(|_| "The semantic alignment worker failed.")?
+    }
+
+    /// Aligns provider base vectors combined with refinement vectors from refinementInputs.
+    pub async fn align_refined_embeddings(
+        source_text: String,
+        target_blocks: Vec<Option<String>>,
+        base_embeddings: Vec<Vec<f32>>,
+        refinement_embeddings: Vec<Vec<f32>>,
+        e5: bool,
+    ) -> Result<Vec<SentenceAlignmentPair>, String> {
+        blocking(move || {
+            matching::external_refined(
+                &source_text,
+                &target_blocks,
+                base_embeddings,
+                refinement_embeddings,
+                e5,
+            )
+        })
+        .await
+        .map_err(|_| "The semantic alignment worker failed.")?
     }
 
     /// Aligns provider vectors in the order returned by embeddingInputs.
@@ -170,6 +206,12 @@ impl SentenceAlignmentNative {
         let _ = blocking(semantic::release).await;
     }
 
+    /// Cooperatively stops any in-flight local semantic alignment before its next batch.
+    pub fn cancel_semantic() {
+        #[cfg(any(windows, target_os = "macos"))]
+        semantic::cancel();
+    }
+
     /// Aligns completed text on a blocking worker, without network access.
     pub async fn align_semantic(
         source_text: String,
@@ -188,13 +230,23 @@ impl SentenceAlignmentNative {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Sentence<'a> {
-    block_index: u32,
-    group_id: usize,
-    utf16_start: u32,
-    utf16_end: u32,
-    text: &'a str,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BlockKind {
+    Paragraph,
+    Heading,
+    TableCell,
+    ListItem,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Sentence<'a> {
+    pub(super) block_index: u32,
+    pub(super) group_id: usize,
+    pub(super) kind: BlockKind,
+    pub(super) utf16_start: u32,
+    pub(super) utf16_end: u32,
+    pub(super) text: &'a str,
+    pub(super) embed_text: Cow<'a, str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -269,45 +321,152 @@ fn is_sentence_candidate(trimmed: &str) -> bool {
     trimmed.chars().any(char::is_alphanumeric)
 }
 
+fn count_inline_marker(text: &str, marker: &str) -> usize {
+    match marker {
+        "*" | "_" => {
+            let needle = marker.as_bytes()[0];
+            let bytes = text.as_bytes();
+            let mut count = 0usize;
+            let mut i = 0usize;
+            while i < bytes.len() {
+                if bytes[i] == needle {
+                    let run_start = i;
+                    while i < bytes.len() && bytes[i] == needle {
+                        i += 1;
+                    }
+                    if i - run_start == 1 {
+                        count += 1;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            count
+        }
+        _ => text.matches(marker).count(),
+    }
+}
+
+fn closing_inline_marker_len(current: &str, after: &str) -> usize {
+    for marker in ["**", "__", "~~", "`", "*", "_"] {
+        if let Some(rest) = after.strip_prefix(marker)
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+            && !count_inline_marker(current, marker).is_multiple_of(2)
+        {
+            return marker.len();
+        }
+    }
+    0
+}
+
+fn is_standalone_ordinal_prefix(trimmed: &str) -> bool {
+    let mut s = trimmed;
+    if let Some(first_space) = s.find(char::is_whitespace)
+        && is_markdown_heading_marker(&s[..first_space])
+    {
+        s = s[first_space..].trim_start();
+    }
+    for prefix in ["**", "__", "*", "_"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest;
+            break;
+        }
+    }
+    let Some(body) = s.strip_suffix('.') else {
+        return false;
+    };
+    if body.is_empty() || body.len() > 8 {
+        return false;
+    }
+    if body.len() == 1 && body.as_bytes()[0].is_ascii_alphabetic() {
+        return true;
+    }
+    let mut parts = body.split('.').peekable();
+    while let Some(part) = parts.next() {
+        if part.is_empty() {
+            return false;
+        }
+        if parts.peek().is_none() {
+            let bytes = part.as_bytes();
+            let digit_prefix = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            let tail = &bytes[digit_prefix..];
+            return digit_prefix > 0
+                && (tail.is_empty() || (tail.len() == 1 && tail[0].is_ascii_alphabetic()));
+        }
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    false
+}
+
 fn sentence_segments(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut boundaries = text.split_sentence_bound_indices().peekable();
-    let mut next_opening_quote = None;
+    let boundaries: Vec<(usize, &str)> = text.split_sentence_bound_indices().collect();
+    let mut raw: Vec<(usize, usize)> = Vec::with_capacity(boundaries.len());
+    let mut next_start: Option<usize> = None;
     let mut straight_quote_open = false;
-    std::iter::from_fn(move || {
-        let (offset, segment) = boundaries.next()?;
-        let segment = segment.trim_end();
-        let start = next_opening_quote.take().unwrap_or(offset);
-        let mut end = offset + segment.len();
-        straight_quote_open ^= !segment
+
+    for (idx, &(offset, segment)) in boundaries.iter().enumerate() {
+        let trimmed_segment = segment.trim_end();
+        let start = next_start.take().unwrap_or(offset);
+        let mut end = offset + trimmed_segment.len();
+        if end <= start {
+            continue;
+        }
+        let current = &text[start..end];
+        straight_quote_open ^= !current
             .bytes()
             .filter(|&ch| ch == b'"')
             .count()
             .is_multiple_of(2);
 
-        // Unicode sentence boundaries can keep the next sentence's opening quote with the terminator.
-        if let Some((_, next)) = boundaries.peek() {
-            let opening_quote = match segment.chars().next_back() {
+        let close_len = closing_inline_marker_len(current, &text[end..]);
+        if close_len > 0 {
+            end += close_len;
+            next_start = Some(end);
+        } else if let Some(&(_, next)) = boundaries.get(idx + 1) {
+            // Unicode sentence boundaries can keep the next sentence's opening quote with the terminator.
+            let opening_quote = match current.chars().next_back() {
                 Some('“') if next.contains('”') => Some('“'),
                 Some('"') if straight_quote_open && next.contains('"') => Some('"'),
                 _ => None,
             };
             if let Some(quote) = opening_quote {
                 end -= quote.len_utf8();
-                next_opening_quote = Some(end);
+                next_start = Some(end);
             }
         }
-        Some((start, &text[start..end]))
-    })
+        if end > start {
+            raw.push((start, end));
+        }
+    }
+
+    let mut merged = Vec::with_capacity(raw.len());
+    let mut iter = raw.into_iter().peekable();
+    while let Some((seg_start, mut seg_end)) = iter.next() {
+        while is_standalone_ordinal_prefix(text[seg_start..seg_end].trim())
+            && let Some(&(_, next_end)) = iter.peek()
+        {
+            seg_end = next_end;
+            iter.next();
+        }
+        merged.push((seg_start, &text[seg_start..seg_end]));
+    }
+    merged.into_iter()
 }
 
-fn collect_block_sentences<'a>(
+fn collect_block_sentences_in_range<'a>(
     text: &'a str,
+    utf16_map: &[u32],
+    range_start: usize,
+    range_end: usize,
     block_index: u32,
     sentences: &mut Vec<Sentence<'a>>,
     groups: &mut Vec<GroupSpan>,
 ) {
-    let utf16_map = build_utf16_offsets(text);
-    for (group_start, group_end) in prose_group_byte_ranges(text) {
+    for (rel_group_start, rel_group_end) in prose_group_byte_ranges(&text[range_start..range_end]) {
+        let group_start = range_start + rel_group_start;
+        let group_end = range_start + rel_group_end;
         let group_id = groups.len();
         let start_sentence = sentences.len();
         let slice = &text[group_start..group_end];
@@ -325,12 +484,15 @@ fn collect_block_sentences<'a>(
             }
             let abs_start = group_start + rel_start + segment.len() - start_trimmed.len();
             let abs_end = abs_start + trimmed.len();
+            let raw = &text[abs_start..abs_end];
             sentences.push(Sentence {
                 block_index,
                 group_id,
+                kind: BlockKind::Paragraph,
                 utf16_start: utf16_map[abs_start],
                 utf16_end: utf16_map[abs_end],
-                text: &text[abs_start..abs_end],
+                text: raw,
+                embed_text: Cow::Borrowed(raw),
             });
         }
         let end_sentence = sentences.len();
@@ -341,6 +503,24 @@ fn collect_block_sentences<'a>(
             });
         }
     }
+}
+
+fn collect_block_sentences<'a>(
+    text: &'a str,
+    block_index: u32,
+    sentences: &mut Vec<Sentence<'a>>,
+    groups: &mut Vec<GroupSpan>,
+) {
+    let utf16_map = build_utf16_offsets(text);
+    collect_block_sentences_in_range(
+        text,
+        &utf16_map,
+        0,
+        text.len(),
+        block_index,
+        sentences,
+        groups,
+    );
 }
 
 fn is_literal_anchor_token(token: &str) -> bool {
@@ -510,8 +690,8 @@ fn collect_quote_anchors(
 
 fn has_excluded_block_between(
     target_blocks: &[Option<String>],
-    before: Sentence<'_>,
-    after: Sentence<'_>,
+    before: &Sentence<'_>,
+    after: &Sentence<'_>,
 ) -> bool {
     target_blocks[before.block_index as usize..=after.block_index as usize]
         .iter()
@@ -544,8 +724,8 @@ fn collect_bounded_name_anchors(
                 && right_source - source == right_target - target
                 && !has_excluded_block_between(
                     target_blocks,
-                    target_sentences[left_target],
-                    target_sentences[right_target],
+                    &target_sentences[left_target],
+                    &target_sentences[right_target],
                 )
         })
         .collect()
@@ -594,8 +774,8 @@ fn fill_single_sentence_gaps(
             && t_b - t_a == 2
             && !has_excluded_block_between(
                 target_blocks,
-                target_sentences[t_a],
-                target_sentences[t_b],
+                &target_sentences[t_a],
+                &target_sentences[t_b],
             )
         {
             pairs.push((s_a + 1, t_a + 1));
@@ -613,7 +793,7 @@ pub fn align_blocks(
 ) -> Vec<SentenceAlignmentPair> {
     let mut source_sentences = Vec::new();
     let mut source_groups = Vec::new();
-    collect_block_sentences(source_text, 0, &mut source_sentences, &mut source_groups);
+    source_blocks::collect_source_sentences(source_text, &mut source_sentences, &mut source_groups);
 
     let mut target_sentences = Vec::new();
     let mut target_groups = Vec::new();
@@ -631,8 +811,8 @@ pub fn align_blocks(
     }
 
     if !has_excluded_block && source_sentences.len() == 1 && target_sentences.len() == 1 {
-        let s = source_sentences[0];
-        let t = target_sentences[0];
+        let s = &source_sentences[0];
+        let t = &target_sentences[0];
         return vec![SentenceAlignmentPair {
             source_start: s.utf16_start,
             source_end: s.utf16_end,
@@ -675,8 +855,8 @@ pub fn align_blocks(
     paired
         .into_iter()
         .map(|(s_idx, t_idx)| {
-            let s = source_sentences[s_idx];
-            let t = target_sentences[t_idx];
+            let s = &source_sentences[s_idx];
+            let t = &target_sentences[t_idx];
             SentenceAlignmentPair {
                 source_start: s.utf16_start,
                 source_end: s.utf16_end,
@@ -714,6 +894,162 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn extracts_structured_source_blocks_with_clean_embeddings_and_exact_utf16_offsets() {
+        fn collect(text: &str) -> Vec<Sentence<'_>> {
+            let mut sentences = Vec::new();
+            let mut groups = Vec::new();
+            source_blocks::collect_source_sentences(text, &mut sentences, &mut groups);
+            sentences
+        }
+
+        // GFM table splits into 12 cell groups, drops the separator row, and strips pipe noise.
+        let table = [
+            "| Principal | Permitted operations |",
+            "| --- | --- |",
+            "| Person | Existing board permissions. Assignment does not grant global administration. |",
+            "| Ordinary session | All Kanban tools on by default. The user may disable individual tools in Agent tools → Kanban. No role registration required. |",
+            "| Configured Orchestrator / Suggest | Read visible board data and add comments only. Disabled tools stay off. |",
+            "| Configured Orchestrator / Full | Same capabilities as an ordinary session. No extra project binding or confirmation specific to AI. |",
+            "| Bound Worker | The same native switches. A dispatch ID only authorizes feedback on that session’s active assignment. |",
+        ]
+        .join("\n");
+        let table_sentences = collect(&table);
+        let distinct_groups: std::collections::HashSet<_> =
+            table_sentences.iter().map(|s| s.group_id).collect();
+        assert_eq!(distinct_groups.len(), 12);
+        assert!(
+            table_sentences
+                .iter()
+                .all(|s| s.kind == BlockKind::TableCell)
+        );
+        assert!(table_sentences.iter().all(|s| !s.embed_text.contains('|')));
+        assert_eq!(table_sentences[0].embed_text, "Principal");
+        assert_eq!(table_sentences[1].embed_text, "Permitted operations");
+        assert_eq!(table_sentences[2].embed_text, "Person");
+        assert_eq!(
+            slice_utf16(
+                &table,
+                table_sentences[2].utf16_start,
+                table_sentences[2].utf16_end
+            ),
+            "Person"
+        );
+        assert_eq!(table_sentences[3].embed_text, "Existing board permissions.");
+        assert_eq!(
+            table_sentences[4].embed_text,
+            "Assignment does not grant global administration."
+        );
+
+        // Fenced code blocks are skipped, while 4-space indented plain-text paragraphs stay prose.
+        let fenced_and_indented = "Intro sentence.\n\n```ts\nconst x = 1;\n```\n\n    First indented sentence. Second sentence.";
+        let fi = collect(fenced_and_indented);
+        let fi_texts: Vec<_> = fi.iter().map(|s| s.embed_text.as_ref()).collect();
+        assert_eq!(
+            fi_texts,
+            vec![
+                "Intro sentence.",
+                "First indented sentence.",
+                "Second sentence.",
+            ]
+        );
+
+        // Plain text containing '|' without a table separator stays normal prose.
+        let pipes = collect("Choose A | B. Next sentence.");
+        let pipe_texts: Vec<_> = pipes.iter().map(|s| s.embed_text.as_ref()).collect();
+        assert_eq!(pipe_texts, vec!["Choose A | B.", "Next sentence."]);
+
+        // Plain text angle brackets are preserved verbatim (never dropped as HTML).
+        let angles = collect("Use Vec<String> here. Next sentence.");
+        let angle_texts: Vec<_> = angles.iter().map(|s| s.embed_text.as_ref()).collect();
+        assert_eq!(angle_texts, vec!["Use Vec<String> here.", "Next sentence."]);
+        assert_eq!(
+            slice_utf16(
+                "Use Vec<String> here. Next sentence.",
+                angles[0].utf16_start,
+                angles[0].utf16_end
+            ),
+            "Use Vec<String> here."
+        );
+
+        // Headings stay atomic, syntax noise is stripped from embed_text, and raw UTF-16 ranges keep markers.
+        let md = "## 2. Expose the same operations as tools\n\n**Parity is the release gate.** In `contract.ts`, read [docs](https://example.com).\n\n- **Card order**: Drag a card.";
+        let md_s = collect(md);
+        assert_eq!(md_s.len(), 4);
+        assert_eq!(md_s[0].kind, BlockKind::Heading);
+        assert_eq!(md_s[0].embed_text, "2. Expose the same operations as tools");
+        assert_eq!(
+            slice_utf16(md, md_s[0].utf16_start, md_s[0].utf16_end),
+            "## 2. Expose the same operations as tools"
+        );
+        assert_eq!(md_s[1].embed_text, "Parity is the release gate.");
+        assert_eq!(
+            slice_utf16(md, md_s[1].utf16_start, md_s[1].utf16_end),
+            "**Parity is the release gate.**"
+        );
+        assert_eq!(md_s[2].embed_text, "In contract.ts, read docs.");
+        assert_eq!(
+            slice_utf16(md, md_s[2].utf16_start, md_s[2].utf16_end),
+            "In `contract.ts`, read [docs](https://example.com)."
+        );
+        assert_eq!(md_s[3].kind, BlockKind::ListItem);
+        assert_eq!(md_s[3].embed_text, "Card order: Drag a card.");
+        assert_eq!(
+            slice_utf16(md, md_s[3].utf16_start, md_s[3].utf16_end),
+            "- **Card order**: Drag a card."
+        );
+    }
+
+    #[test]
+    fn keeps_ordinal_prefixes_and_closing_inline_markers_attached() {
+        fn collect(text: &str) -> Vec<&str> {
+            let mut sentences = Vec::new();
+            let mut groups = Vec::new();
+            collect_block_sentences(text, 0, &mut sentences, &mut groups);
+            sentences.into_iter().map(|s| s.text).collect()
+        }
+
+        for heading in [
+            "2. Expose the same operations as tools",
+            "2A. Share commands — Board",
+            "2A. 共享命令 — 看板",
+            "1.2. Overview section",
+            "## 2. Expose the same operations as tools",
+            "### 2B. Register tools by session — Session",
+        ] {
+            assert_eq!(collect(heading), vec![heading], "heading: {heading}");
+        }
+
+        assert_eq!(
+            collect("See section 2. Next sentence starts here."),
+            vec!["See section 2.", "Next sentence starts here."]
+        );
+
+        assert_eq!(
+            collect("**Parity is the release gate.** Inventory every human Kanban operation."),
+            vec![
+                "**Parity is the release gate.**",
+                "Inventory every human Kanban operation.",
+            ]
+        );
+        assert_eq!(
+            collect("__First.__ Next sentence."),
+            vec!["__First.__", "Next sentence."]
+        );
+        assert_eq!(
+            collect("~~First.~~ Next sentence."),
+            vec!["~~First.~~", "Next sentence."]
+        );
+        assert_eq!(
+            collect("`First.` Next sentence."),
+            vec!["`First.`", "Next sentence."]
+        );
+        assert_eq!(
+            collect("*First.* Next sentence."),
+            vec!["*First.*", "Next sentence."]
+        );
     }
 
     #[test]
@@ -1125,31 +1461,15 @@ mod embedding_tests {
         let source = "Hello, goodbye.";
         let blocks = [None, Some("你好。再见。".into())];
         let inputs = SentenceAlignmentNative::embedding_inputs(source.into(), blocks.to_vec());
-        assert_eq!(
-            inputs,
-            [
-                source,
-                "你好。",
-                "你好。 再见。",
-                "再见。",
-                "Hello",
-                "goodbye."
-            ]
-        );
-        let vectors = vec![
-            vec![3., 0., 4.],
-            vec![10., 0., 0.],
-            vec![0., 0., 1.],
-            vec![0., 1., 0.],
-            vec![1., 0., 0.],
-            vec![0., 2., 0.],
-        ];
-        assert!(
-            matching::external(source, &blocks, vectors.clone(), true)
-                .unwrap()
-                .is_empty()
-        );
-        let pairs = matching::external(source, &blocks, vectors, false).unwrap();
+        assert_eq!(inputs, [source, "你好。", "再见。"]);
+        let plan = matching::Plan::new(source, &blocks).unwrap();
+        let base = vec![vec![0.6, 0., 0.8], vec![1., 0., 0.], vec![0., 1., 0.]];
+        let mut seen = Vec::new();
+        let pairs = plan.pairs(&base, 0.5, |texts| {
+            seen = texts.to_vec();
+            Some(vec![vec![0., 0., 1.], vec![1., 0., 0.], vec![0., 1., 0.]])
+        });
+        assert_eq!(seen, ["你好。 再见。", "Hello", "goodbye."]);
         assert_eq!(
             pairs,
             [SentenceAlignmentPair {
@@ -1159,6 +1479,56 @@ mod embedding_tests {
                 target_start: 0,
                 target_end: 6
             }]
+        );
+        assert!(
+            plan.pairs(&base, matching::E5_MIN_COSINE, |_| {
+                Some(vec![vec![0., 0., 1.], vec![1., 0., 0.], vec![0., 1., 0.]])
+            })
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn two_phase_external_ffis_support_fast_path_refinement_and_legacy_length_mismatch() {
+        // Clean 1:1 returns empty refinement inputs.
+        let src_ok = "First sentence. Second sentence.";
+        let tgt_ok = [Some("第一句。第二句。".into())];
+        let base_ok = vec![vec![1., 0.], vec![0., 1.], vec![1., 0.], vec![0., 1.]];
+        assert!(
+            matching::external_refinement_inputs(src_ok, &tgt_ok, base_ok.clone(), false)
+                .unwrap()
+                .is_empty()
+        );
+        // Mismatched legacy mock length returns empty (not an error).
+        assert!(
+            matching::external_refinement_inputs(src_ok, &tgt_ok, vec![vec![1., 0.]], false)
+                .unwrap()
+                .is_empty()
+        );
+
+        // Gap case returns only the needed merge/clause strings and refines cleanly.
+        let source = "Hello, goodbye.";
+        let blocks = [None, Some("你好。再见。".into())];
+        let base = vec![vec![3., 0., 4.], vec![10., 0., 0.], vec![0., 1., 0.]];
+        let extra =
+            matching::external_refinement_inputs(source, &blocks, base.clone(), false).unwrap();
+        assert_eq!(extra, ["你好。 再见。", "Hello", "goodbye."]);
+        let ref_vecs = vec![vec![0., 0., 1.], vec![1., 0., 0.], vec![0., 2., 0.]];
+        assert_eq!(
+            matching::external_refined(source, &blocks, base.clone(), ref_vecs.clone(), false)
+                .unwrap(),
+            [SentenceAlignmentPair {
+                source_start: 0,
+                source_end: 15,
+                target_block_index: 1,
+                target_start: 0,
+                target_end: 6,
+            }]
+        );
+        assert!(
+            matching::external_refined(source, &blocks, base, ref_vecs, true)
+                .unwrap()
+                .is_empty()
         );
     }
 

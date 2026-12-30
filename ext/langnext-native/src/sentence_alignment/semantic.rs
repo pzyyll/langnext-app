@@ -1,7 +1,11 @@
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use fastembed::{
@@ -19,11 +23,69 @@ use super::{
 
 const MODEL_REVISION: &str = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
 const MODEL_DIRECTORY: &str = "sentence-alignment-e5-small-int8-v1";
-const INFERENCE_BATCH_SIZE: usize = 8;
-const INFERENCE_THREADS: usize = 2;
+const INFERENCE_BATCH_SIZE: usize = 16;
 const EMBEDDING_PREFIX: &str = "query: ";
 const MODEL_ERROR: &str = "The semantic alignment model is unavailable.";
 const INSTALL_ERROR: &str = "Could not install the semantic alignment model.";
+
+static CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn inference_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| (n.get() / 2).clamp(2, 4))
+        .unwrap_or(2)
+}
+
+pub(super) fn cancel() {
+    CANCEL_EPOCH.fetch_add(1, Ordering::AcqRel);
+}
+
+fn embed_unique_sorted_batches<E>(
+    texts: &[String],
+    batch_size: usize,
+    is_cancelled: impl Fn() -> bool,
+    mut run_batch: impl FnMut(&[String]) -> Result<Vec<Vec<f32>>, E>,
+) -> Result<Option<Vec<Vec<f32>>>, E> {
+    if texts.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut unique_index: HashMap<&str, usize> = HashMap::new();
+    let mut unique_texts: Vec<&str> = Vec::new();
+    let mut original_to_unique: Vec<usize> = Vec::with_capacity(texts.len());
+    for text in texts {
+        let idx = *unique_index.entry(text.as_str()).or_insert_with(|| {
+            let next = unique_texts.len();
+            unique_texts.push(text.as_str());
+            next
+        });
+        original_to_unique.push(idx);
+    }
+    let mut order: Vec<usize> = (0..unique_texts.len()).collect();
+    order.sort_by_key(|&idx| unique_texts[idx].len());
+
+    let chunk_size = batch_size.max(1);
+    let mut unique_vectors: Vec<Vec<f32>> = vec![Vec::new(); unique_texts.len()];
+    for chunk in order.chunks(chunk_size) {
+        if is_cancelled() {
+            return Ok(None);
+        }
+        let batch: Vec<String> = chunk
+            .iter()
+            .map(|&idx| unique_texts[idx].to_owned())
+            .collect();
+        let vectors = run_batch(&batch)?;
+        for (&idx, vec) in chunk.iter().zip(vectors) {
+            unique_vectors[idx] = vec;
+        }
+    }
+
+    Ok(Some(
+        original_to_unique
+            .into_iter()
+            .map(|idx| unique_vectors[idx].clone())
+            .collect(),
+    ))
+}
 
 const ASSETS: &[ModelAssetSpec] = &[
     ModelAssetSpec {
@@ -141,7 +203,7 @@ fn load(directory: &Path, verified: bool) -> Result<TextEmbedding, String> {
         return Err(MODEL_ERROR.into());
     }
     let options = crate::paddle_ocr::with_shared_ort_environment(
-        InitOptionsUserDefined::default().with_intra_threads(INFERENCE_THREADS),
+        InitOptionsUserDefined::default().with_intra_threads(inference_threads()),
     );
     TextEmbedding::try_new_from_user_defined(model, options).map_err(|_| MODEL_ERROR.into())
 }
@@ -221,19 +283,40 @@ pub(super) fn align(
     if plan.inputs.is_empty() {
         return Ok(Some(Vec::new()));
     }
+    let start_epoch = CANCEL_EPOCH.load(Ordering::Acquire);
+    let is_cancelled = || CANCEL_EPOCH.load(Ordering::Acquire) != start_epoch;
     let mut runtime = RUNTIME.lock().map_err(|_| MODEL_ERROR)?;
+    if is_cancelled() {
+        return Ok(None);
+    }
     let model = ensure_runtime(&mut runtime, directory, false)?;
-    let mut embed = |indices: &[usize]| {
-        let inputs: Vec<_> = indices
+    let mut embed = |texts: &[String]| -> Result<Option<Vec<Vec<f32>>>, String> {
+        let prefixed: Vec<String> = texts
             .iter()
-            .map(|&i| format!("{EMBEDDING_PREFIX}{}", plan.inputs[i]))
+            .map(|text| format!("{EMBEDDING_PREFIX}{text}"))
             .collect();
-        model.embed(&inputs, Some(INFERENCE_BATCH_SIZE))
+        embed_unique_sorted_batches(&prefixed, INFERENCE_BATCH_SIZE, is_cancelled, |batch| {
+            model
+                .embed(batch, Some(INFERENCE_BATCH_SIZE))
+                .map_err(|_| MODEL_ERROR.into())
+        })
     };
-    let embeddings = embed(&(0..plan.span_count).collect::<Vec<_>>()).map_err(|_| MODEL_ERROR)?;
-    Ok(Some(plan.pairs(&embeddings, E5_MIN_COSINE, |indices| {
-        embed(indices).ok()
-    })))
+    let Some(embeddings) = embed(&plan.inputs)? else {
+        return Ok(None);
+    };
+    let mut cancelled = false;
+    let pairs = plan.pairs(&embeddings, E5_MIN_COSINE, |texts| match embed(texts) {
+        Ok(Some(vectors)) => Some(vectors),
+        Ok(None) => {
+            cancelled = true;
+            None
+        }
+        Err(_) => None,
+    });
+    if cancelled {
+        return Ok(None);
+    }
+    Ok(Some(pairs))
 }
 
 #[cfg(test)]
@@ -434,6 +517,127 @@ mod tests {
             root.join("models")
                 .join("sentence-alignment-e5-small-int8-v1")
         );
+    }
+
+    #[test]
+    fn deduplicates_sorts_by_length_batches_and_scatters_back() {
+        let texts = vec![
+            "a very long sentence here".to_owned(),
+            "hi".to_owned(),
+            "medium text".to_owned(),
+            "hi".to_owned(),
+            "a very long sentence here".to_owned(),
+            "z".to_owned(),
+        ];
+        let mut seen_batches: Vec<Vec<String>> = Vec::new();
+        let vectors = embed_unique_sorted_batches(
+            &texts,
+            2,
+            || false,
+            |chunk| {
+                seen_batches.push(chunk.to_vec());
+                Ok::<_, String>(chunk.iter().map(|item| vec![item.len() as f32]).collect())
+            },
+        )
+        .unwrap()
+        .expect("should not cancel");
+
+        assert_eq!(
+            seen_batches,
+            vec![
+                vec!["z".to_owned(), "hi".to_owned()],
+                vec![
+                    "medium text".to_owned(),
+                    "a very long sentence here".to_owned()
+                ],
+            ]
+        );
+        let expected: Vec<Vec<f32>> = texts.iter().map(|t| vec![t.len() as f32]).collect();
+        assert_eq!(vectors, expected);
+    }
+
+    #[test]
+    fn stops_between_batches_when_cancelled_and_advances_epoch() {
+        let before = CANCEL_EPOCH.load(Ordering::Acquire);
+        cancel();
+        let after = CANCEL_EPOCH.load(Ordering::Acquire);
+        assert!(after > before);
+
+        let texts = vec!["one".to_owned(), "two".to_owned(), "three".to_owned()];
+        let calls = std::cell::Cell::new(0usize);
+        let result = embed_unique_sorted_batches(
+            &texts,
+            1,
+            || calls.get() >= 1,
+            |chunk| {
+                calls.set(calls.get() + 1);
+                Ok::<_, String>(chunk.iter().map(|_| vec![1.0]).collect())
+            },
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result, None);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned model in LANGNEXT_ALIGNMENT_MODEL_DIR"]
+    fn aligns_bug_1_markdown_and_long_plain_text_with_the_real_model() {
+        let directory = PathBuf::from(std::env::var_os("LANGNEXT_ALIGNMENT_MODEL_DIR").unwrap());
+        assert!(prepare(&directory));
+        let source = [
+            "## 2. Expose the same operations as tools",
+            "",
+            "### 2A. Share commands — Board",
+            "",
+            "**Parity is the release gate.** Inventory every human Kanban operation from the current UI and board contract. Maintain a table in `README.md` with its API, Full tool and behavior test. Include card creation, all editable fields, links and attachment references, labels, comment management, movement and ordering, assignment, dispatch, acceptance, return, approvals, archive, batch archive, restore, deletion, configuration and administration. Include actions not explicitly listed here. A missing equivalent is a gap, not a policy decision. For a host-only operation, report the exact host constraint instead of silently omitting it.",
+            "",
+            "| Principal | Permitted operations |",
+            "| --- | --- |",
+            "| Person | Existing board permissions. Assignment does not grant global administration. |",
+            "| Ordinary session | All Kanban tools on by default. The user may disable individual tools in Agent tools → Kanban. No role registration required. |",
+            "| Configured Orchestrator / Suggest | Read visible board data and add comments only. Disabled tools stay off. |",
+            "| Configured Orchestrator / Full | Same capabilities as an ordinary session. No extra project binding or confirmation specific to AI. |",
+            "| Bound Worker | The same native switches. A dispatch ID only authorizes feedback on that session’s active assignment. |",
+            "",
+            "### 2C. Native tool switches — Session",
+            "",
+            "**Gate:** A user-created session can create, query, edit and comment without being made the Orchestrator. Disabling a tool removes that capability from the effective agent tools. The designated Suggest session remains restricted. The same session may also use tools from other plugins.",
+        ]
+        .join("\n");
+        let blocks = vec![
+            Some("2. 将相同操作以工具形式呈现".into()),
+            Some("2A. 共享命令 — 看板".into()),
+            Some("功能对等是发布的门槛。梳理当前用户界面和看板协议中所有人工执行的看板操作。在 README.md 中维护一张表格，其中包含相关 API、完整的工具及行为测试。内容应涵盖卡片创建、所有可编辑字段、链接和附件引用、标签、评论管理、移动与排序、指派、派发、验收、退回、审批、归档、批量归档、恢复、删除、配置及管理。请将此处未明确列出的操作也一并纳入。缺少对应项属于功能缺口，而非政策决策。对于仅限主机的操作，应报告确切的主机限制条件，而非默认省略。".into()),
+            Some("主体".into()),
+            Some("允许的操作".into()),
+            Some("主体".into()),
+            Some("现有看板权限。指派不会授予全局管理权限。".into()),
+            Some("普通会话".into()),
+            Some("默认启用所有看板工具。用户可在“代理工具 → 看板”中禁用单个工具。无需角色注册。".into()),
+            Some("已配置的协调器 / 建议".into()),
+            Some("仅可读取可见看板数据并添加评论。已禁用的工具保持禁用状态。".into()),
+            Some("已配置的协调器 / 完整".into()),
+            Some("与普通会话具有相同的能力。无针对 AI 的额外项目绑定或确认要求。".into()),
+            Some("绑定工作器".into()),
+            Some("具有相同的原生开关。调度 ID 仅授权对该会话中活跃任务的反馈。".into()),
+            Some("2C. 原生工具开关 — 会话".into()),
+            Some("门控：用户创建的会话无需被设为“编排者”即可执行创建、查询、编辑和评论操作。禁用某项工具将从有效代理工具中移除该功能。指定的“建议”会话仍受限制。同一会话也可使用其他插件的工具。".into()),
+        ];
+        let pairs = align(&directory, &source, &blocks).unwrap().unwrap();
+        assert!(pairs.len() >= 24);
+
+        let long_src: String = (0..105)
+            .map(|i| format!("Feature module {i} saves settings automatically on disk."))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let long_tgt: String = (0..105)
+            .map(|i| format!("功能模块 {i} 会自动将设置保存到磁盘。"))
+            .collect::<Vec<_>>()
+            .join("");
+        let long_pairs = align(&directory, &long_src, &[Some(long_tgt)])
+            .unwrap()
+            .unwrap();
+        assert!(long_pairs.len() >= 100);
     }
 
     #[test]
