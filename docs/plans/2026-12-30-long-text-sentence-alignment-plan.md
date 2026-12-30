@@ -12,10 +12,11 @@
 - Existing native module methods (`SentenceAlignmentNative.align`, `alignSemantic`, `embeddingInputs`, `alignEmbeddings`) keep their positional signatures and backwards-compatible behavior so existing desktop tests and mocks continue to work.
 - For offline E5, returning `None` keeps the existing silent fallback behavior verified in `tests/app/quick-translate.test.tsx`. Remote provider HTTP/network failures keep the existing `quick-translate.alignmentError` notice.
 - `TextView` right-edge table column clipping observed in the `bug_1.md` screenshot is a separate Markdown layout issue and is out of scope for this plan.
+- NSH 0.12.0 runs QuickJS with a 2-second synchronous interrupt and isolates headless `open()` `dataDir`. Heavy native alignment methods (`refinement_inputs`, `align_refined_embeddings`, `align_embeddings`, `align_semantic`) run via async `blocking(...)`, while fast `embedding_inputs` and atomic `cancel_semantic` stay synchronous.
 
 **Architecture:** Source extraction splits into a dedicated `source_blocks.rs` module that uses `pulldown-cmark` (`ENABLE_TABLES | ENABLE_STRIKETHROUGH`, `into_offset_iter()`) to separate Markdown tables into cells, skip fenced code blocks and horizontal rules, preserve indented plain-text paragraphs, keep raw UTF-16 spans intact, and emit clean `embed_text` plus `BlockKind` metadata. Sentence segmentation merges leading standalone ordinal/section prefixes (`2.`, `2A.`, `1.2.`) and keeps closing inline emphasis markers attached to their sentence for both plain text and Markdown. In `matching.rs`, `Plan` switches to a two-phase pipeline: Phase 1 embeds single sentences only (~50% fewer embeddings), builds L2-normalized group/window vectors (with 16-sentence virtual windows for giant single-paragraph plain texts) to compute a coarse monotonic corridor, and runs adaptive banded DP with a gentle block-kind tie-breaker; Phase 3 lazily embeds only unmatched-gap `1:2` / `2:1` merge and clause-split candidates. In `semantic.rs`, offline E5 adds input deduplication, length-sorted batching, dynamic intra-op threads, and cooperative inter-batch cancellation via an `AtomicU64` epoch. TypeScript wires the two-phase remote refinement flow, forwards abort signals to `cancelSemantic`, and eliminates duplicate `prepareMarkdownAlignment` calls in `popup.tsx`.
 
-**Tech Stack:** Rust (`ext/langnext-native`, `pulldown-cmark`, `unicode-segmentation`, `fastembed`/ONNX Runtime), NSH TypeScript/TSX (`src/features/quick-translate/`), `mise` (`test-native`, `test`, `verify-fast`).
+**Tech Stack:** Rust (`ext/langnext-native`, `nsh-core = "=0.12.0"`, `pulldown-cmark`, `unicode-segmentation`, `fastembed`/ONNX Runtime), NSH 0.12.0 TypeScript/TSX (`src/features/quick-translate/`), `mise` (`test-native`, `test`, `verify-fast`).
 
 ---
 
@@ -156,7 +157,7 @@
   - `refinement_inputs` returns an empty `Vec` when base vectors already align 1:1 with no gaps, and returns only the gap/merge/clause strings when a 1:2 or 2:1 mismatch exists.
   - `refinement_inputs` returns an empty `Vec` (not an error) if `base_embeddings.len()` does not match the base plan (protecting legacy mock callers).
   - `align_refined_embeddings` combines normalized `base_embeddings` + `refinement_embeddings` and returns the refined `SentenceAlignmentPair` list; `align_embeddings` remains valid when called with base embeddings alone.
-- [ ] **Green:** Add `matching::external_refinement_inputs` and `matching::external_refined`, expose `SentenceAlignmentNative::refinement_inputs` and `SentenceAlignmentNative::align_refined_embeddings` via `#[module]`, and update `SentenceAlignmentNative::embedding_inputs` / `align_embeddings` to delegate cleanly to the base-span plan.
+- [ ] **Green:** Add `matching::external_refinement_inputs` and `matching::external_refined`, expose `SentenceAlignmentNative::refinement_inputs` and `SentenceAlignmentNative::align_refined_embeddings` as `pub async fn` backed by `blocking(...)` (matching `align_embeddings`) via `#[module]` while keeping `cancel_semantic` synchronous (`AtomicU64`), and update `SentenceAlignmentNative::embedding_inputs` / `align_embeddings` to delegate cleanly to the base-span plan.
 
 **Validation:**
 
@@ -218,6 +219,7 @@
   - Abort between Phase 1 and Phase 2 skips the 2nd `embedTexts` call and returns `[]`.
   - Offline E5 case (`choice === null`): aborting `signal` invokes `SentenceAlignmentNative.cancelSemantic()` and cleans up the abort listener after completion.
 - [ ] **Green:** Update `src/features/quick-translate/sentence-alignment.ts`:
+  - Accept an optional `deps?: AlignSentencesDeps` parameter (defaulting to `SentenceAlignmentNative`, `embedTexts`, `isE5`) so unit tests run directly and fast without headless `open()`.
   - For `!choice`, attach an `{ once: true }` abort listener that calls `SentenceAlignmentNative.cancelSemantic?.()`, run `SentenceAlignmentNative.alignSemantic(source, blocks)`, and remove the listener in `finally`.
   - For `choice !== null`, fetch `baseEmbeddings = await embedTexts(choice, texts, signal)`; if `SentenceAlignmentNative.refinementInputs` and `SentenceAlignmentNative.alignRefinedEmbeddings` are present, compute `extraTexts = await SentenceAlignmentNative.refinementInputs(source, blocks, baseEmbeddings, e5)`; if `extraTexts.length > 0` and `!signal.aborted`, embed `extraTexts` and return `alignRefinedEmbeddings(...)`; otherwise return `alignEmbeddings(...)`.
 
@@ -241,7 +243,7 @@
 
 **Steps:**
 
-- [ ] **Red:** Add tests in `tests/app/quick-translate.test.tsx`:
+- [ ] **Red:** Add tests in `tests/app/quick-translate.test.tsx` (using `await app.waitFor(...)` per NSH 0.12.0 headless testing conventions):
   - A long plain-text translation (> 70 sentences) aligns and highlights hovered/clicked sentences in `QuickTranslatePopup` without dropping alignment.
   - A `bug_1.md`-scale Markdown translation (headings, bold, inline code, GFM table, > 70 sentences) aligns headings, prose, and table cells in `QuickTranslatePopup` and invokes `TextView.parse` / Markdown preparation only once per result rather than parsing twice before rendering.
 - [ ] **Green:** In `src/features/quick-translate/popup.tsx`:
