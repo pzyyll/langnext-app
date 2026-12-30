@@ -191,7 +191,7 @@ export function AlignedTranslation(props: AlignedTranslationProps) {
           testID={props.testID ? `${props.testID}-container` : undefined}
           selectable
           onSelectionChange={props.onSelectionChange}
-          selectionMenu={props.selectionMenu}
+          contextMenu={props.selectionMenu}
         >
           <Text testID={props.testID} class={textClass()}>
             {pieces().map((piece) => {
@@ -225,7 +225,7 @@ export function AlignedTranslation(props: AlignedTranslationProps) {
         testID={props.testID ? `${props.testID}-container` : undefined}
         selectable
         onSelectionChange={props.onSelectionChange}
-        selectionMenu={props.selectionMenu}
+        contextMenu={props.selectionMenu}
       >
         <TextView
           testID={props.testID}

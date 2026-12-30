@@ -293,7 +293,7 @@ function ExamplesPanel(props: {
               <View
                 selectable
                 onSelectionChange={(event) => props.onSelectionChange?.(event, example.text)}
-                selectionMenu={props.selectionMenu}
+                contextMenu={props.selectionMenu}
               >
                 <Text class="text-xs leading-snug text-foreground">{example.text}</Text>
               </View>
@@ -303,7 +303,7 @@ function ExamplesPanel(props: {
                   onSelectionChange={(event) =>
                     props.onSelectionChange?.(event, example.translation ?? "")
                   }
-                  selectionMenu={props.selectionMenu}
+                  contextMenu={props.selectionMenu}
                 >
                   <Text class="text-xs text-muted-foreground">{example.translation ?? ""}</Text>
                 </View>
@@ -361,7 +361,7 @@ function SenseBlock(props: {
         selectable
         class="min-w-0"
         onSelectionChange={(event) => props.onSelectionChange?.(event, props.sense.definition)}
-        selectionMenu={props.selectionMenu}
+        contextMenu={props.selectionMenu}
       >
         <Text class="text-sm leading-snug text-foreground">{props.sense.definition}</Text>
       </View>
@@ -531,7 +531,7 @@ function EtymologyInfoPanel(props: {
                 onSelectionChange={(event) =>
                   props.onSelectionChange?.(event, props.entry.etymology ?? "")
                 }
-                selectionMenu={props.selectionMenu}
+                contextMenu={props.selectionMenu}
               >
                 <Text class="text-xs leading-snug text-foreground">
                   {props.entry.etymology ?? ""}

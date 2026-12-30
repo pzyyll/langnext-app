@@ -58,6 +58,7 @@ async function waitForPresetEditor(app: App) {
 }
 
 async function goToPresets(app: App) {
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.press("id:integrations-nav-presets");
   await app.waitFor("id:presets-section");

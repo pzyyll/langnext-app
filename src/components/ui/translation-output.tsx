@@ -34,7 +34,7 @@ export function TranslationOutput(props: {
         <View
           selectable
           onSelectionChange={props.onSelectionChange}
-          selectionMenu={props.selectionMenu}
+          contextMenu={props.selectionMenu}
         >
           <Text testID={props.testID} class={outputClass()}>
             {props.text}
@@ -45,7 +45,7 @@ export function TranslationOutput(props: {
       <View
         selectable
         onSelectionChange={props.onSelectionChange}
-        selectionMenu={props.selectionMenu}
+        contextMenu={props.selectionMenu}
       >
         <TextView
           testID={props.testID}

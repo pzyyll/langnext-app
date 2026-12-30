@@ -26,6 +26,8 @@ test("sentence popover trace: reports a bounded record only when a reactive upda
     const next = revision();
     if (next === 0) return;
     trace.record("alignment-validation");
+    // Bound the synthetic loop below NSH 0.12's 1,000,000-run guard so it throws before QuickJS's 2s interrupt.
+    if (next > 24) throw new Error("potential infinite loop");
     untracked(() => revision.set(next + 1));
   });
   let original: unknown;

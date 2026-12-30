@@ -190,19 +190,19 @@
       "sourceType": "github"
     },
     "nsh": {
-      "commit": "02c8f4fbae450c705340178e1ce34e49a44961c8",
-      "computedHash": "77fbd485ef1ce76cf32fbf5b69f921eff7a22b74d2443f1ae07796cdb66cb242",
+      "commit": "7b4d3a743925613d6b709ed111032741c7f49383",
+      "computedHash": "8c2698829f2cb20c6edb0340a840a4fdcd59b9cd628cf9dd6f3e7fd5a7c7f50e",
       "installMode": "copy",
-      "ref": "v0.11.0",
+      "ref": "v0.12.0",
       "skillPath": "skills/nsh/SKILL.md",
       "source": "longbridge/nsh",
       "sourceType": "github"
     },
     "nsh-design-guides": {
-      "commit": "02c8f4fbae450c705340178e1ce34e49a44961c8",
-      "computedHash": "c5856903061d91100ac00b4a0491ed5ec02ec21fdef8b11b4b0a0e5116c0b797",
+      "commit": "7b4d3a743925613d6b709ed111032741c7f49383",
+      "computedHash": "04d58bf637a7f5c0267367693769debdb2d8c7210badf32de11db34742198d65",
       "installMode": "copy",
-      "ref": "v0.11.0",
+      "ref": "v0.12.0",
       "skillPath": "skills/nsh-design-guides/SKILL.md",
       "source": "longbridge/nsh",
       "sourceType": "github"

@@ -95,6 +95,17 @@ export function selectedImageOcr() {
   return selectImageLayoutBinding(undefined, imagePreferences.snapshot().ocrId);
 }
 
+/** Rebuilds a Uint8Array when `nsh/test` module stubs serialize typed arrays through JSON. */
+function toByteArray(bytes: Uint8Array): Uint8Array {
+  if (bytes instanceof Uint8Array) return bytes;
+  const record = bytes as unknown as Record<string, number>;
+  const out = new Uint8Array(Object.keys(record).length);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = record[String(i)] ?? 0;
+  }
+  return out;
+}
+
 /** The app session: positioned OCR, one preset per line, native composition, local history. */
 export function createPlatformImageSession(
   history: ImageHistoryStore,
@@ -129,7 +140,7 @@ export function createPlatformImageSession(
       }
       return {
         ok: true,
-        bytes: result.bytes,
+        bytes: toByteArray(result.bytes),
         format: input.format,
         width: result.width,
         height: result.height,

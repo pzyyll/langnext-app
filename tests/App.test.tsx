@@ -2,6 +2,7 @@ import { readFile } from "fs/promises";
 import { expect, open, test } from "nsh/test";
 import { appInfo } from "nsh";
 import { ConfigurationJournalNative, TranslationHistoryNative } from "langnext-native";
+import { sharedNativeJournalModules } from "./helpers/shared-native-journal";
 import { initializeIntegrations } from "../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../src/framework/integrations";
 import { encodePayload } from "../src/features/configuration/payload";
@@ -77,6 +78,7 @@ test("keeps a transparent hairline on unselected sidebar tiles so selection neve
     "#00000000",
   ]);
 
+  await app.waitFor("id:nav-image-translation");
   await app.press("id:nav-image-translation");
   await app.wait(200);
   expect(app.viewStyle("id:nav-image-translation")?.borderColors).toEqual([
@@ -302,6 +304,7 @@ test("does not switch sidebar destinations with removed keyboard shortcuts", asy
     expect(app.texts()).not.toContain("Appearance");
   }
 
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   for (const shortcut of ["mod+,", "mod+1"]) {
     await app.keyboard.press(shortcut);
@@ -318,14 +321,17 @@ test("switches pages at the minimum window size with reduced motion", async () =
     reducedMotion: true,
   });
   expect(app.shows("id:document-translation-page")).toBe(true);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.texts()).toContain("Appearance");
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   expect(app.shows("id:integrations-page")).toBe(true);
 });
 
 test("opens settings from the sidebar", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.texts()).toContain("Settings");
   expect(app.texts()).toContain("Appearance");
@@ -333,9 +339,11 @@ test("opens settings from the sidebar", async () => {
 
 test("opens the integrations page from the sidebar", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.shows("id:integrations-page")).toBe(false);
 
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   expect(app.shows("id:integrations-page")).toBe(true);
   expect(app.texts()).toContain("Integrations");
@@ -392,6 +400,7 @@ test("opens Images between Documents and Presets and keeps each history separate
   });
   expect(app.shows("id:document-translation-page")).toBe(true);
   expect(app.shows("id:integrations-page")).toBe(false);
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-translation-page");
   expect(app.shows("id:image-history-section")).toBe(false);
@@ -413,6 +422,7 @@ test("opens Images between Documents and Presets and keeps each history separate
 
 test("shows the sidebar tooltip on hover", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.hover("id:language-system");
   await app.hover("id:nav-settings");
@@ -425,12 +435,15 @@ test("shows the sidebar tooltip on hover", async () => {
 
 test("switches themes and keeps the selected preference", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-appearance");
   await app.press("id:theme-dark");
   expect(app.storage()["settings.appearance"]).toBe("dark");
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   expect(app.shows("id:integrations-page")).toBe(true);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.storage()["settings.appearance"]).toBe("dark");
   const dark = app.spanStyle("text:Settings").color;
@@ -457,15 +470,18 @@ test("restores the saved appearance before showing settings", async () => {
     storage: { "settings.appearance": "dark" },
   });
   const light = await open("../App.tsx", { ...viewport, colorScheme: "light" });
+  await light.waitFor("id:nav-settings");
   await light.press("id:nav-settings");
 
   expect(app.shows("id:document-translation-page")).toBe(true);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.spanStyle("text:Settings").color).not.toBe(light.spanStyle("text:Settings").color);
 });
 
 test("toggles transparency and keeps the choice across pages and theme changes", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-appearance");
   expect(app.shows(transparencySwitch)).toBe(true);
@@ -474,7 +490,9 @@ test("toggles transparency and keeps the choice across pages and theme changes",
   expect(app.storage()[transparencyKey]).toBe("false");
   await app.press("id:theme-dark");
   expect(app.storage()[transparencyKey]).toBe("false");
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
 
   await app.press(transparencySwitch);
@@ -482,6 +500,7 @@ test("toggles transparency and keeps the choice across pages and theme changes",
   expect(app.storage()["settings.appearance"]).toBe("dark");
 
   const reopened = await open("../App.tsx", { ...viewport, storage: app.storage() });
+  await reopened.waitFor("id:nav-settings");
   await reopened.press("id:nav-settings");
   await reopened.press("id:settings-nav-appearance");
   await reopened.press(transparencySwitch);
@@ -496,6 +515,7 @@ test("restores disabled transparency at the minimum size with reduced motion", a
     reducedMotion: true,
     storage: { [transparencyKey]: "false" },
   });
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-appearance");
   await app.press(transparencySwitch);
@@ -509,6 +529,7 @@ test("enables transparency when the saved value is invalid", async () => {
     ...viewport,
     storage: { [transparencyKey]: "invalid" },
   });
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-appearance");
   await app.press(transparencySwitch);
@@ -517,6 +538,7 @@ test("enables transparency when the saved value is invalid", async () => {
 
 test("follows the user's language until one is picked", async () => {
   const app = await open("../App.tsx", { ...viewport, locale: "zh-CN" });
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.texts()).toContain("设置");
   expect(app.texts()).toContain("外观");
@@ -525,6 +547,7 @@ test("follows the user's language until one is picked", async () => {
 
 test("switches the interface language and keeps the choice", async () => {
   const app = await open("../App.tsx", viewport);
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.texts()).toContain("Settings");
 
@@ -533,6 +556,7 @@ test("switches the interface language and keeps the choice", async () => {
   expect(app.texts()).toContain("设置");
   expect(app.texts()).not.toContain("Settings");
 
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   expect(app.texts()).toContain("集成");
   expect(app.texts()).toContain("模型服务");
@@ -541,6 +565,7 @@ test("switches the interface language and keeps the choice", async () => {
   expect(reopened.shows("id:document-translation-page")).toBe(true);
   expect(reopened.texts()).toContain("文档翻译");
 
+  await reopened.waitFor("id:nav-settings");
   await reopened.press("id:nav-settings");
   expect(reopened.texts()).toContain("语言");
 
@@ -552,6 +577,7 @@ test("switches the interface language and keeps the choice", async () => {
 
 test("uses the system appearance when the saved value is invalid", async () => {
   const dark = await open("../App.tsx", { ...viewport, colorScheme: "dark" });
+  await dark.waitFor("id:nav-settings");
   await dark.press("id:nav-settings");
 
   const app = await open("../App.tsx", {
@@ -559,6 +585,7 @@ test("uses the system appearance when the saved value is invalid", async () => {
     colorScheme: "dark",
     storage: { "settings.appearance": "invalid" },
   });
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   expect(app.spanStyle("text:Settings").color).toBe(dark.spanStyle("text:Settings").color);
 });
@@ -571,6 +598,7 @@ test("integrations nav: opens the workspace from the first destination", async (
   expect(app.shows("id:document-translation-page")).toBe(true);
   expect(app.shows("id:integrations-page")).toBe(false);
 
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.waitFor("id:integrations-page");
   expect(app.shows("id:document-translation-page")).toBe(false);
@@ -598,6 +626,7 @@ test("page surface: keeps work-area background opaque across destination switche
   expect(startSurface?.opacity).toBe(1);
   expect(startSurface?.effectiveOpacity).toBe(1);
 
+  await app.waitFor("id:nav-image-translation");
   await app.press("id:nav-image-translation");
   await app.waitFor("id:image-translation-page");
   const imageSurface = app.viewStyle("id:image-translation-page");
@@ -703,6 +732,7 @@ test("integrations: a build without Wordbook destinations starts, hides them, an
   });
   expect(app.shows("id:document-translation-page")).toBe(true);
 
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.waitFor("id:integrations-page");
   expect(app.shows("id:integrations-nav-ocr")).toBe(true);
@@ -726,6 +756,7 @@ test("integrations: registering Anki restores a saved Wordbook target without an
     storage: storage.backing,
     modules: storage.modules,
   });
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.waitFor("id:integrations-page");
   await app.press("id:integrations-nav-wordbook");
@@ -910,7 +941,13 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     const staleStorage = { ...initialStorage, [LANGUAGE_STORAGE_KEY]: "zh-CN" };
 
     // Exit alone retains both the prepared journal and pending sync transfer.
-    const app1 = await open("../App.tsx", { ...viewport, storage: staleStorage, network });
+    const sharedJournal = sharedNativeJournalModules();
+    const app1 = await open("../App.tsx", {
+      ...viewport,
+      storage: staleStorage,
+      network,
+      modules: { "langnext-native": sharedJournal },
+    });
     await app1.waitFor("id:startup-error");
     expect(app1.shows("role:button[Cancel pending change]")).toBe(true);
     expect(app1.shows("id:document-translation-page")).toBe(false);
@@ -923,7 +960,12 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     expect(networkCalls).toEqual([]);
 
     // Cancelling through StartupError clears both without calling Google, keeping the current settings.
-    const app2 = await open("../App.tsx", { ...viewport, storage: app1.storage(), network });
+    const app2 = await open("../App.tsx", {
+      ...viewport,
+      storage: app1.storage(),
+      network,
+      modules: { "langnext-native": sharedJournal },
+    });
     await app2.waitFor("id:startup-error");
     await app2.press("role:button[Cancel pending change]");
     await app2.waitUntil(() => !app2.shows("role:button[Cancel pending change]"));
@@ -938,13 +980,23 @@ test("startup recovery: cancels a stale sync proposal without contacting Google 
     expect(app2.quit()).toBe(true);
 
     // Reopening twice reaches the shell with the later language and no remote writes.
-    const app3 = await open("../App.tsx", { ...viewport, storage: app2.storage(), network });
+    const app3 = await open("../App.tsx", {
+      ...viewport,
+      storage: app2.storage(),
+      network,
+      modules: { "langnext-native": sharedJournal },
+    });
     await app3.waitFor("id:document-translation-page");
     expect(app3.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
     expect(app3.texts()).toContain("文档翻译");
     expect(networkCalls).toEqual([]);
 
-    const app4 = await open("../App.tsx", { ...viewport, storage: app3.storage(), network });
+    const app4 = await open("../App.tsx", {
+      ...viewport,
+      storage: app3.storage(),
+      network,
+      modules: { "langnext-native": sharedJournal },
+    });
     await app4.waitFor("id:document-translation-page");
     expect(app4.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
     expect(networkCalls).toEqual([]);
@@ -980,10 +1032,12 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
     if (staged.status !== "staged") return;
 
     // A storage read failure during recovery must not expose the cancel action.
+    const sharedJournal = sharedNativeJournalModules();
     const readFailApp = await open("../App.tsx", {
       ...viewport,
       storage: baseStorage,
       modules: {
+        "langnext-native": sharedJournal,
         nsh: {
           "Storage.getItem": (key: string) => {
             if (key === LANGUAGE_STORAGE_KEY) throw new Error("disk read failure");
@@ -1005,6 +1059,7 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
       storage: staleStorage,
       modules: {
         "langnext-native": {
+          ...sharedJournal,
           "ConfigurationJournalNative.clearConfigurationJournal": async (id: string) => {
             clearAttempts += 1;
             if (clearAttempts === 1) throw new Error("journal locked");
@@ -1089,7 +1144,11 @@ test("startup recovery: read failure hides cancel, failed cancel stays retryable
     await retryApp.press("role:button[Exit]");
     expect(retryApp.quit()).toBe(true);
 
-    const recovered = await open("../App.tsx", { ...viewport, storage: retryApp.storage() });
+    const recovered = await open("../App.tsx", {
+      ...viewport,
+      storage: retryApp.storage(),
+      modules: { "langnext-native": sharedJournal },
+    });
     await recovered.waitFor("id:document-translation-page");
     expect(recovered.storage()[LANGUAGE_STORAGE_KEY]).toBe("zh-CN");
 
@@ -1230,6 +1289,7 @@ test("final validation: immediate import applies locale and secret live without 
   try {
     // 1. Open in zh-CN locale, import change directly (Option A), verify immediate live reload & no undo/journal.
     const app1 = await open("../App.tsx", { ...viewport, storage: baseStorage, modules });
+    await app1.waitFor("id:nav-settings");
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
     await app1.press("id:settings-nav-backup");
@@ -1370,6 +1430,7 @@ test("integrations title bar: hosts list actions, count badge, and priority info
     },
   });
 
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.waitFor("id:integrations-page");
   await app.waitFor("id:add-channel-button");

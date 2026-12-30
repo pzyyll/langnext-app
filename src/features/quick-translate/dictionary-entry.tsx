@@ -114,7 +114,7 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
             onSelectionChange={(event) =>
               props.onSelectionChange?.(event, props.entry.etymology ?? "")
             }
-            selectionMenu={props.selectionMenu}
+            contextMenu={props.selectionMenu}
           >
             <Text class="text-xs leading-snug text-foreground">{props.entry.etymology ?? ""}</Text>
           </View>
@@ -262,7 +262,7 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
                 onSelectionChange={(event) =>
                   props.onSelectionChange?.(event, sense.glosses.join("; "))
                 }
-                selectionMenu={props.selectionMenu}
+                contextMenu={props.selectionMenu}
               >
                 <Text class="text-sm leading-snug text-foreground">{sense.glosses.join("; ")}</Text>
               </View>
@@ -289,7 +289,7 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
                     onSelectionChange={(event) =>
                       props.onSelectionChange?.(event, sense.example ?? "")
                     }
-                    selectionMenu={props.selectionMenu}
+                    contextMenu={props.selectionMenu}
                   >
                     <Text class="text-xs text-muted-foreground">{sense.example ?? ""}</Text>
                   </View>
@@ -299,7 +299,7 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
                       onSelectionChange={(event) =>
                         props.onSelectionChange?.(event, sense.exampleTranslation ?? "")
                       }
-                      selectionMenu={props.selectionMenu}
+                      contextMenu={props.selectionMenu}
                     >
                       <Text class="text-xs text-muted-foreground/80">
                         {sense.exampleTranslation ?? ""}
@@ -332,7 +332,7 @@ export function DictionaryEntryView(props: DictionaryEntryViewProps) {
                   selectable
                   class="min-w-0 flex-1"
                   onSelectionChange={(event) => props.onSelectionChange?.(event, form.value)}
-                  selectionMenu={props.selectionMenu}
+                  contextMenu={props.selectionMenu}
                 >
                   <Text class="text-xs text-foreground">{form.value}</Text>
                 </View>

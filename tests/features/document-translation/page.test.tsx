@@ -123,6 +123,7 @@ test("document page: without an account, start is absent and presets opens", asy
     },
   });
   // Launch opens the first rail destination, document translation itself.
+  await app.waitFor("id:nav-document-translation");
   expect(app.shows("id:document-translation-page")).toBe(true);
   expect(app.shows("id:title-bar-title")).toBe(true);
   await app.press("id:nav-document-translation");
@@ -146,6 +147,7 @@ test("document page: a DeepL account with document translation off still unlocks
       [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   expect(app.shows("id:document-onboarding")).toBe(false);
@@ -200,6 +202,7 @@ test("document page: start is explicit, one job survives navigation, and save ca
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   expect(app.shows("id:document-translation-page")).toBe(true);
   expect(app.shows("id:title-bar-title")).toBe(true);
   await app.press("id:nav-document-translation");
@@ -280,6 +283,7 @@ test("document page: a dropped file is shown and not uploaded", async () => {
       },
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-drop");
   await app.dropFiles("id:document-drop", ["file:///C:/Docs/dropped.pdf"]);
@@ -292,6 +296,7 @@ test("document page: quick DeepL setup creates a preset and unlocks the workspac
     ...viewport,
     storage: { "settings.language": "en" },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-onboarding");
   expect(app.texts()).not.toContain("PDF");
@@ -319,6 +324,7 @@ test("document page: existing DeepL preset can be opted in directly from the dia
       [deepLCredentialStorageKey("account-ref")]: "test-key:fx",
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-setup-deepl");
   await app.press("id:document-setup-deepl");
@@ -371,6 +377,7 @@ test("document page: quota chip, language swap, PPTX drop, and post-save history
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-quota");
   expect(app.requests().some((item) => item.url.endsWith("/v2/usage"))).toBe(false);
@@ -444,6 +451,7 @@ test("document page: seeded history entry opens file, reveals folder, and remove
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-history-item-hist-1");
   await app.press("id:document-history-open-hist-1");
@@ -476,6 +484,7 @@ test("document page: auto target detects document language and resolves like Qui
       },
     },
   });
+  await missingPrefApp.waitFor("id:nav-document-translation");
   await missingPrefApp.press("id:nav-document-translation");
   await missingPrefApp.waitFor("id:document-drop");
   await missingPrefApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
@@ -536,6 +545,7 @@ test("document page: auto target detects document language and resolves like Qui
     },
   });
 
+  await autoApp.waitFor("id:nav-document-translation");
   await autoApp.press("id:nav-document-translation");
   await autoApp.waitFor("id:document-drop");
   await autoApp.dropFiles("id:document-drop", ["file:///C:/Docs/bonjour.txt"]);
@@ -562,6 +572,7 @@ test("document page: turning off DeepL document translation keeps the local work
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   expect(app.shows("id:document-preset")).toBe(true);
@@ -602,6 +613,7 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
     ...compactDark,
     storage: { "settings.language": "zh-CN" },
   });
+  await onboardingApp.waitFor("id:nav-document-translation");
   await onboardingApp.press("id:nav-document-translation");
   await onboardingApp.waitFor("id:document-onboarding");
   expect(onboardingApp.texts()).toContain("先设置 DeepL 账户");
@@ -614,6 +626,7 @@ test("document page: compact dark zh-CN layout renders cleanly with reducedMotio
       "settings.language": "zh-CN",
     },
   });
+  await workspaceApp.waitFor("id:nav-document-translation");
   await workspaceApp.press("id:nav-document-translation");
   await workspaceApp.waitFor("id:document-workspace");
   expect(workspaceApp.texts()).toContain("文档翻译 API");
@@ -629,6 +642,7 @@ test("document page: onboarding and workspace align cleanly across light and dar
       ...viewport,
       storage: { "settings.language": "zh-CN", "settings.appearance": theme },
     });
+    await onboarding.waitFor("id:nav-document-translation");
     await onboarding.press("id:nav-document-translation");
     await onboarding.waitFor("id:document-onboarding-card");
 
@@ -680,6 +694,7 @@ test("document page: onboarding and workspace align cleanly across light and dar
         }),
       },
     });
+    await workspace.waitFor("id:nav-document-translation");
     await workspace.press("id:nav-document-translation");
     await workspace.waitFor("id:document-history-item-vis-1");
     await workspace.press("id:document-quota");
@@ -742,6 +757,7 @@ test("document page: text presets translate DOCX locally without DeepL and discl
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   expect(app.shows("id:document-onboarding")).toBe(false);
@@ -803,6 +819,7 @@ test("document page: selecting a real Markdown file makes DeepL whole-file uploa
     storage: accountStorage(),
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   await app.press("id:document-route");
@@ -834,6 +851,7 @@ test("document page: the saved preset, route, and language pair come back after 
       }),
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   // An available DeepL account would make the local route the non-default one.
@@ -860,6 +878,7 @@ test("document page: toolbar picks are stored whole, keeping the other choices",
     },
   });
   const stored = () => JSON.parse(app.storage()[DOCUMENT_PREFERENCES_STORAGE_KEY] ?? "{}");
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
 
@@ -925,6 +944,7 @@ test("document page: preset list stays complete and route options follow documen
     },
   });
 
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
 
@@ -1194,6 +1214,7 @@ test("document page: choosing an AI model preset defaults the route to AI parsin
     items: [GOOGLE_WEB, aiPagePreset()],
   });
   const app = await open(APP, { ...viewport, storage });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   expect(app.texts()).toContain("Google Web");
@@ -1230,6 +1251,7 @@ test("document page: chooses the AI route, shows six formats and allows all lang
       },
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   await app.press("id:document-route");
@@ -1292,6 +1314,7 @@ test("document page: warns about a text-only AI preset before Start and opens pr
       },
     },
   });
+  await visionApp.waitFor("id:nav-document-translation");
   await visionApp.press("id:nav-document-translation");
   await visionApp.waitFor("id:document-workspace");
   expect(visionApp.shows("id:document-vision-warning")).toBe(true);
@@ -1333,6 +1356,7 @@ test("document page: warns about a text-only AI preset before Start and opens pr
       },
     },
   });
+  await protocolApp.waitFor("id:nav-document-translation");
   await protocolApp.press("id:nav-document-translation");
   await protocolApp.waitFor("id:document-workspace");
   await protocolApp.press("id:document-route");
@@ -1370,6 +1394,7 @@ test("document page: allows switching a workbook to Local, names supported forma
       },
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-workspace");
   app.onPick(() => [
@@ -1426,6 +1451,7 @@ test("document page: restored AI route offers the PDFium download without fetchi
       },
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-pdfium-download");
   expect(app.texts().some((text) => text.includes("needs a rendering component"))).toBe(true);
@@ -1464,6 +1490,7 @@ test("document page: PDFium download unblocks Start for a selected PDF", async (
       }),
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-pdfium-download");
   app.onPick(() => [
@@ -1519,6 +1546,7 @@ test("document page: cancels a PDFium transfer, retries an error, and survives s
       },
     },
   });
+  await app.waitFor("id:nav-document-translation");
   await app.press("id:nav-document-translation");
   await app.waitFor("id:document-pdfium-download");
   await app.press("id:document-pdfium-download");

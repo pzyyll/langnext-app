@@ -212,9 +212,12 @@ export function createDictionarySelectionCoordinator(options: {
     return true;
   };
 
-  const selectionMenu = () => {
+  const selectionMenu = (): QuickTranslateSelectionMenu | undefined => {
     if (!configured()) return undefined;
     return [
+      { role: "copy" },
+      { role: "selectAll" },
+      { type: "separator" },
       {
         label: t("dictionary.lookUp"),
         onSelect: () => {

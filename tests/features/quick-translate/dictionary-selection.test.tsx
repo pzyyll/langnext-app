@@ -1,4 +1,8 @@
+import { signal } from "nsh";
+import { t } from "nsh/i18n";
 import { expect, open, test } from "nsh/test";
+import { createDictionarySelectionCoordinator } from "../../../src/features/quick-translate/selection-coordinator";
+import type { QuickTranslateSession } from "../../../src/features/quick-translate/session";
 
 const HARNESS = "./__tests__/dictionary-selection-app.tsx";
 const viewport = { width: 520, height: 680, platform: "windows" as const };
@@ -72,4 +76,42 @@ test("dictionary selection native: emits selection text across source, output, a
   await app.drag("id:seam-plain", { x: 90, y: 0 });
   await app.waitFor("id:quick-translate-dictionary-pill");
   await app.waitUntil(() => app.texts().includes("sentence:closed|closes:1"));
+});
+
+test("dictionary selection menu: keeps copy and selectAll roles beside lookup when configured", () => {
+  const configured = signal(false);
+  let lookups = 0;
+  const mockSession = {
+    notifyOverlayOpenChange: () => {},
+    handleLookupSelection: () => {
+      lookups += 1;
+    },
+  } as unknown as QuickTranslateSession;
+
+  const coordinator = createDictionarySelectionCoordinator({
+    session: mockSession,
+    isConfigured: () => configured(),
+  });
+
+  expect(coordinator.selectionMenu()).toBeUndefined();
+
+  configured.set(true);
+  const items = coordinator.selectionMenu();
+  expect(items).toBeDefined();
+  expect(items?.length).toBe(4);
+  expect(items?.slice(0, 3)).toEqual([
+    { role: "copy" },
+    { role: "selectAll" },
+    { type: "separator" },
+  ]);
+  const lookupItem = items?.[3];
+  expect(lookupItem && "label" in lookupItem ? lookupItem.label : undefined).toBe(
+    t("dictionary.lookUp"),
+  );
+
+  coordinator.handleSelection("result", { text: "ephemeral" }, { fullText: "An ephemeral word." });
+  if (lookupItem && "onSelect" in lookupItem && lookupItem.onSelect) {
+    lookupItem.onSelect();
+  }
+  expect(lookups).toBe(1);
 });

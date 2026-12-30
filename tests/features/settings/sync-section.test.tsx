@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { sharedNativeJournalModules } from "../../helpers/shared-native-journal";
 import { initializeIntegrations } from "../../../src/app/integrations-setup";
 import { getIntegrationRegistry } from "../../../src/framework/integrations";
 import { readConfiguration } from "../../../src/features/configuration/snapshot";
@@ -41,8 +42,21 @@ const testOAuthClient = () => ({ clientId: "test-client-id", clientSecret: "test
 const APP_ENTRY = "../../../App.tsx";
 const viewport = { width: 1040, height: 720, platform: "windows" as const };
 
+function openSyncApp(entry: string, options?: Parameters<typeof open>[1]) {
+  return open(entry, {
+    ...options,
+    modules: {
+      ...options?.modules,
+      "langnext-native": {
+        ...sharedNativeJournalModules(),
+        ...options?.modules?.["langnext-native"],
+      },
+    },
+  });
+}
+
 test("settings sync section: opens from the rail and shows the unconfigured Connect state", async () => {
-  const app = await open(APP_ENTRY, {
+  const app = await openSyncApp(APP_ENTRY, {
     ...viewport,
     storage: { "settings.language": "en" },
     modules: {
@@ -51,6 +65,7 @@ test("settings sync section: opens from the rail and shows the unconfigured Conn
       },
     },
   });
+  await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page");
   expect(app.shows("id:settings-nav-backup")).toBe(true);
@@ -77,13 +92,14 @@ test("settings sync section: a stored account shows masked identity, device alia
     includeCredentials: false,
   });
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
         "settings.sync.account": account,
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -117,7 +133,7 @@ test("settings sync section: a stored account shows its email address instead of
     includeCredentials: false,
   });
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
@@ -125,6 +141,7 @@ test("settings sync section: a stored account shows its email address instead of
         [SYNC_ACCOUNT_EMAIL_STORAGE_KEY]: "person@example.com",
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -147,7 +164,7 @@ test("settings sync section: a stored account without a cached email resolves it
     includeCredentials: false,
   });
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
@@ -172,6 +189,7 @@ test("settings sync section: a stored account without a cached email resolves it
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -269,7 +287,7 @@ test("settings sync section: auto-joins a keys-on remote dataset and publishes l
 
   try {
     await clearSyncLedger(account);
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -340,6 +358,7 @@ test("settings sync section: auto-joins a keys-on remote dataset and publishes l
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -418,7 +437,7 @@ test("settings sync section: joining a keys-off dataset auto-accepts policy and 
   const secretReads: string[] = [];
   let sealedBody = await makeRemoteBytes();
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: { ...baseB },
       modules: {
@@ -475,6 +494,7 @@ test("settings sync section: joining a keys-off dataset auto-accepts policy and 
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -538,7 +558,7 @@ test("settings sync section: create first copy with keys enabled publishes witho
 
   try {
     await clearSyncLedger(account);
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -612,6 +632,7 @@ test("settings sync section: create first copy with keys enabled publishes witho
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -826,7 +847,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
   let writes = 0;
 
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -887,6 +908,7 @@ test("settings sync section: remote conflict winner across restart requires sepa
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -988,7 +1010,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
   let writes = 0;
 
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -1061,6 +1083,7 @@ test("settings sync section: frontier-only choices hide dominated files, matchin
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -1187,7 +1210,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
   ]);
 
   try {
-    const app1 = await open(APP_ENTRY, {
+    const app1 = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -1243,6 +1266,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
         },
       },
     });
+    await app1.waitFor("id:nav-settings");
     await app1.press("id:nav-settings");
     await app1.waitFor("id:settings-page");
     await app1.press("id:settings-nav-backup");
@@ -1270,7 +1294,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
     disk[SYNC_AUTO_STORAGE_KEY] = "true";
     disk[SYNC_AUTO_ACCOUNT_STORAGE_KEY] = accountA;
     let accountBListCalls = 0;
-    const app2 = await open(APP_ENTRY, {
+    const app2 = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: disk,
       modules: {
@@ -1329,6 +1353,7 @@ test("settings sync section: disconnecting clears auto-sync state and new accoun
         },
       },
     });
+    await app2.waitFor("id:nav-settings");
     await app2.press("id:nav-settings");
     await app2.waitFor("id:settings-page");
     await app2.press("id:settings-nav-backup");
@@ -1389,7 +1414,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
       dark: undefined,
     };
     for (const theme of ["light", "dark"] as const) {
-      const createApp = await open(APP_ENTRY, {
+      const createApp = await openSyncApp(APP_ENTRY, {
         ...viewport,
         colorScheme: theme,
         storage: {
@@ -1417,6 +1442,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
           },
         },
       });
+      await createApp.waitFor("id:nav-settings");
       await createApp.press("id:nav-settings");
       await createApp.waitFor("id:settings-page");
       await createApp.press("id:settings-nav-backup");
@@ -1469,7 +1495,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
     expect(cardBgByTheme.light).not.toBe(cardBgByTheme.dark);
 
     // Compact minimum viewport with reduced motion in dark mode
-    const compactApp = await open(APP_ENTRY, {
+    const compactApp = await openSyncApp(APP_ENTRY, {
       ...viewport,
       width: 720,
       height: 520,
@@ -1500,6 +1526,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
         },
       },
     });
+    await compactApp.waitFor("id:nav-settings");
     await compactApp.press("id:nav-settings");
     await compactApp.waitFor("id:settings-page");
     await compactApp.press("id:settings-nav-backup");
@@ -1533,7 +1560,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
       const sealedReady = new TextDecoder().decode(
         new TextEncoder().encode(encodeSyncHead(headReady)),
       );
-      const readyApp = await open(APP_ENTRY, {
+      const readyApp = await openSyncApp(APP_ENTRY, {
         ...viewport,
         colorScheme: theme,
         storage: {
@@ -1589,6 +1616,7 @@ test("settings sync section: renders create and ready states cleanly across ligh
           },
         },
       });
+      await readyApp.waitFor("id:nav-settings");
       await readyApp.press("id:nav-settings");
       await readyApp.waitFor("id:settings-page");
       await readyApp.press("id:settings-nav-backup");
@@ -1643,7 +1671,7 @@ test("settings sync section: missing ledger key lets user rebuild and create a n
   expect(brokenEnvelope).not.toBeNull();
 
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
@@ -1710,6 +1738,7 @@ test("settings sync section: missing ledger key lets user rebuild and create a n
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -1759,7 +1788,7 @@ test("settings sync section: rebuilding a missing-key ledger without a refresh t
   await removeLedgerKey(account);
 
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
@@ -1773,6 +1802,7 @@ test("settings sync section: rebuilding a missing-key ledger without a refresh t
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");
@@ -1804,7 +1834,7 @@ test("settings sync section: transient ledger store error offers retry without r
     let locked = true;
     const savedEnvelope = await SyncLedgerNative.loadSyncLedger(account);
     expect(savedEnvelope).not.toBeNull();
-    const lockedApp = await open(APP_ENTRY, {
+    const lockedApp = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: {
         "settings.language": "en",
@@ -1819,6 +1849,7 @@ test("settings sync section: transient ledger store error offers retry without r
         },
       },
     });
+    await lockedApp.waitFor("id:nav-settings");
     await lockedApp.press("id:nav-settings");
     await lockedApp.waitFor("id:settings-page");
     await lockedApp.press("id:settings-nav-backup");
@@ -1839,13 +1870,14 @@ test("settings sync section: transient ledger store error offers retry without r
     expect(defaults.ok).toBe(true);
     if (!defaults.ok) return;
     try {
-      const blockedApp = await open(APP_ENTRY, {
+      const blockedApp = await openSyncApp(APP_ENTRY, {
         ...viewport,
         storage: {
           "settings.language": "en",
           [SYNC_ACCOUNT_STORAGE_KEY]: account,
         },
       });
+      await blockedApp.waitFor("id:nav-settings");
       await blockedApp.press("id:nav-settings");
       await blockedApp.waitFor("id:settings-page");
       await blockedApp.press("id:settings-nav-backup");
@@ -1920,7 +1952,7 @@ test("settings sync section: choosing a remote cloud copy applies immediately wi
     knownHeads: [{ ...baseSummary, version: "1" }],
   });
   try {
-    const app = await open(APP_ENTRY, {
+    const app = await openSyncApp(APP_ENTRY, {
       ...viewport,
       storage: { "settings.language": "en", [SYNC_ACCOUNT_STORAGE_KEY]: account },
       modules: {
@@ -1967,6 +1999,7 @@ test("settings sync section: choosing a remote cloud copy applies immediately wi
         },
       },
     });
+    await app.waitFor("id:nav-settings");
     await app.press("id:nav-settings");
     await app.waitFor("id:settings-page");
     await app.press("id:settings-nav-backup");

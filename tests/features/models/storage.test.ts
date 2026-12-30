@@ -14,6 +14,7 @@ const viewport = { width: 1040, height: 720, platform: "windows" as const };
 /** Launch opens the documents page; every flow in this file starts on Models. */
 async function openModels(options?: Parameters<typeof open>[1]) {
   const app = await open(APP_ENTRY, options);
+  await app.waitFor("id:nav-integrations");
   await app.press("id:nav-integrations");
   await app.waitFor("id:models-section");
   return app;
