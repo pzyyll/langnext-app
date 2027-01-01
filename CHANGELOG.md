@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/pzyyll/langnext-app/compare/v0.9.0...v0.10.0) (2027-01-01)
+
+### Features
+
+* **Long-text plain and Markdown sentence alignment:** Quick Translate sentence alignment now handles long plain-text and Markdown documents (up to 1,024 sentences per side, up from 64) with Markdown-aware block parsing, multi-pass refinement for merged or split sentences across both offline and channel embedding models, and cooperative cancellation when an in-flight local alignment is superseded. (5e0b1b2)
+* **Launch at login setting:** Settings > General now includes a **Launch at login** switch backed by your operating system's login-item setting, showing an inline alert if reading or updating the system setting fails or still requires system approval. (320f354)
+
+### Bug Fixes
+
+* **Collapsed source after screenshot OCR:** Quick Translate now collapses the source editor after screenshot OCR deliveries, matching clipboard and selection translations. (35b81c8)
+* **Long dictionary headword wrapping:** Long dictionary headwords in Quick Translate now wrap within the pane instead of overflowing and getting clipped. (2d083ba)
+* **Collapsed source chevron alignment:** The expand chevron in Quick Translate's collapsed source bar now aligns to the trailing edge instead of sitting right next to the truncated first line. (363dbae)
+
 ## [0.9.0](https://github.com/pzyyll/langnext-app/compare/v0.8.0...v0.9.0) (2026-12-27)
 
 ### Features
