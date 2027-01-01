@@ -2,18 +2,16 @@
 
 ## [0.10.0](https://github.com/pzyyll/langnext-app/compare/v0.9.0...v0.10.0) (2027-01-01)
 
-
 ### Features
 
-* **alignment:** support long-text plain and Markdown sentence alignment ([5e0b1b2](https://github.com/pzyyll/langnext-app/commit/5e0b1b2dccc8cf7b534b0857cf5e6999ada53438))
-* **settings:** add a system-backed launch at login switch ([320f354](https://github.com/pzyyll/langnext-app/commit/320f3546222fdfbec7e32a70bf4f8369fba99d9b))
-
+* **Long-text plain and Markdown sentence alignment:** Quick Translate sentence alignment now handles long plain-text and Markdown documents (up to 1,024 sentences per side, up from 64) with Markdown-aware block parsing, multi-pass refinement for merged or split sentences across both offline and channel embedding models, and cooperative cancellation when an in-flight local alignment is superseded. (5e0b1b2)
+* **Launch at login setting:** Settings > General now includes a **Launch at login** switch backed by your operating system's login-item setting, showing an inline alert if reading or updating the system setting fails or still requires system approval. (320f354)
 
 ### Bug Fixes
 
-* **quick-translate:** align the collapsed source chevron to the trailing edge ([363dbae](https://github.com/pzyyll/langnext-app/commit/363dbaedb79e67432c79de88c08445d65b6f3dfe))
-* **quick-translate:** collapse source after screenshot OCR ([35b81c8](https://github.com/pzyyll/langnext-app/commit/35b81c8e401c4ec8864fa8c624494ba07483ccee))
-* **quick-translate:** wrap long dictionary headwords ([2d083ba](https://github.com/pzyyll/langnext-app/commit/2d083ba2d4179b8f1d51457b9527248f95b8d3c5))
+* **Collapsed source after screenshot OCR:** Quick Translate now collapses the source editor after screenshot OCR deliveries, matching clipboard and selection translations. (35b81c8)
+* **Long dictionary headword wrapping:** Long dictionary headwords in Quick Translate now wrap within the pane instead of overflowing and getting clipped. (2d083ba)
+* **Collapsed source chevron alignment:** The expand chevron in Quick Translate's collapsed source bar now aligns to the trailing edge instead of sitting right next to the truncated first line. (363dbae)
 
 ## [0.9.0](https://github.com/pzyyll/langnext-app/compare/v0.8.0...v0.9.0) (2026-12-27)
 
