@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.0](https://github.com/pzyyll/langnext-app/compare/v0.9.0...v0.10.0) (2027-01-01)
+
+
+### Features
+
+* **alignment:** support long-text plain and Markdown sentence alignment ([5e0b1b2](https://github.com/pzyyll/langnext-app/commit/5e0b1b2dccc8cf7b534b0857cf5e6999ada53438))
+* **settings:** add a system-backed launch at login switch ([320f354](https://github.com/pzyyll/langnext-app/commit/320f3546222fdfbec7e32a70bf4f8369fba99d9b))
+
+
+### Bug Fixes
+
+* **quick-translate:** align the collapsed source chevron to the trailing edge ([363dbae](https://github.com/pzyyll/langnext-app/commit/363dbaedb79e67432c79de88c08445d65b6f3dfe))
+* **quick-translate:** collapse source after screenshot OCR ([35b81c8](https://github.com/pzyyll/langnext-app/commit/35b81c8e401c4ec8864fa8c624494ba07483ccee))
+* **quick-translate:** wrap long dictionary headwords ([2d083ba](https://github.com/pzyyll/langnext-app/commit/2d083ba2d4179b8f1d51457b9527248f95b8d3c5))
+
 ## [0.9.0](https://github.com/pzyyll/langnext-app/compare/v0.8.0...v0.9.0) (2026-12-27)
 
 ### Features
